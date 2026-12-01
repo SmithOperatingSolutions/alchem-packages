@@ -24,8 +24,9 @@ jobs:
     # where a change that breaks a package shows first, and with the latest
     # release, which is what most people have. A release is the native
     # alchem its installers give, as people install it; main is built with
-    # Go, since it has no release. v0.3.10 tests the packages that still
-    # work with the releases before v0.4.2.
+    # Go, since it has no release. v0.4.2 is the oldest release the newest
+    # packages need, and v0.3.10 tests the packages that still work with
+    # the releases before it.
     name: Test (${{ matrix.os }}, Alchem ${{ matrix.alchem }})
     strategy:
       fail-fast: false

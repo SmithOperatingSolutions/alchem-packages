@@ -204,19 +204,4 @@ defmodule DiskStoreTest do
     DiskStore.close(store)
     File.rm(path)
   end
-
-  test "windows diagnostic" do
-    path = scratch()
-    full = Path.expand(path)
-    IO.inspect({:path, path, :full, full, :dir, Path.dirname(full)})
-    IO.inspect({:read, File.read_binary(full)})
-    IO.inspect({:write, File.write(full, "x", [:binary])})
-    IO.inspect({:append, File.write(full, "y", [:append, :binary])})
-    IO.inspect({:sync, File.sync(full)})
-    IO.inspect({:syncdir, File.sync(Path.dirname(full))})
-    IO.inspect({:write2, File.write(full <> ".c", "z", [:binary])})
-    IO.inspect({:rename, File.rename(full <> ".c", full)})
-    IO.inspect({:open, DiskStore.open(scratch())})
-    IO.inspect({:open_rel, DiskStore.open("diag_rel.db")})
-  end
 end

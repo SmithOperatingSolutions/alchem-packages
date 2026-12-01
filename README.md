@@ -98,7 +98,7 @@ alchem test .
 alchem fmt --check .
 ```
 
-CI runs these on Linux, macOS and Windows, on every change and every night: against the compiler's main branch, so that a change to the compiler that breaks a package is seen before either is released; against the native alchem of the latest release, as its installers give it; and against v0.3.10, with the packages that still build there.
+CI runs these on Linux, macOS and Windows, on every change and every night: against the compiler's main branch, so that a change to the compiler that breaks a package is seen before either is released; against the native alchem of the latest release, as its installers give it, and of v0.4.2, the oldest release every package builds with; and against v0.3.10, with the packages that still build there.
 
 ## License
 

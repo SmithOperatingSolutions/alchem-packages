@@ -620,9 +620,14 @@ defmodule DiskStore do
   # A file error in the words the File module uses for it.
   defp problem(reason: string): string do
     cond do
+      # Unix and Windows say each of these in their own words.
       String.ends_with?(reason, "no such file or directory") -> "enoent"
+      String.ends_with?(reason, "cannot find the file specified.") -> "enoent"
+      String.ends_with?(reason, "cannot find the path specified.") -> "enoent"
       String.ends_with?(reason, "permission denied") -> "eacces"
+      String.ends_with?(reason, "Access is denied.") -> "eacces"
       String.ends_with?(reason, "file exists") -> "eexist"
+      String.ends_with?(reason, "file already exists.") -> "eexist"
       true -> reason
     end
   end
