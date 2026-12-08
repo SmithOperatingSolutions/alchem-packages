@@ -1,50 +1,52 @@
-import subprocess, os, re
+import subprocess, os
 def first(r): return (r.stdout + r.stderr).strip().splitlines()[:1] or 'ok'
 os.makedirs('.diag/p', exist_ok=True)
-src = open('password/password.alc').read()
-def nodocs(s): return re.sub(r'\n  @(module)?doc """.*?"""', '', s, flags=re.S)
-variants = {
-  'as_is': src,
-  'no_docs': nodocs(src),
-  'no_require': src.replace('  require "alchem" "v0.7.1"\n', ''),
-  'no_docs_no_require': nodocs(src).replace('  require "alchem" "v0.7.1"\n', ''),
-  'renamed': src.replace('Password', 'Pw'),
-}
-for k, v in variants.items():
-    open(f'.diag/p/{k}.alc', 'w').write(v)
-    print(f'check {k}:', first(subprocess.run(['alchem', 'check', f'.diag/p/{k}.alc'], capture_output=True, text=True)), flush=True)
-small = {
- 'parse_tuple': '''defmodule Probe do
-  def ok?(text: string): boolean do
-    case {Integer.parse(text), Base.decode64(text, [padding: false])} do
-      {{n, ""}, {:ok, _}} -> n > 0
+def prog(body, extra=''):
+    return f'''defmodule Probe do
+{extra}  def verify(password: string, stored: string): boolean do
+{body}  end
+  def main() do
+    IO.inspect(verify("a", "$s$i=1$YWI$YWI"))
+  end
+end
+'''
+three = '''    fields = {Integer.parse(stored), Base.decode64(stored, [padding: false]), Base.decode64(password, [padding: false])}
+    case fields do
+      {{n, ""}, {:ok, salt}, {:ok, key}} -> n > 0 and salt == key
       _ -> false
     end
-  end
-  def main() do
-    IO.inspect(ok?("12"))
-  end
-end
-''',
- 'parse_only': '''defmodule Probe do
-  def main() do
-    case Integer.parse("12") do
-      {n, ""} -> IO.inspect(n)
-      _ -> IO.puts("no")
+'''
+two = '''    fields = {Integer.parse(stored), Base.decode64(stored, [padding: false])}
+    case fields do
+      {{n, ""}, {:ok, salt}} -> n > 0 and salt == ""
+      _ -> false
     end
-  end
-end
-''',
- 'decode_only': '''defmodule Probe do
-  def main() do
-    case Base.decode64("YWI=") do
-      {:ok, t} -> IO.inspect(t)
-      :error -> IO.puts("no")
+'''
+two_inline = '''    case {Integer.parse(stored), Base.decode64(stored, [padding: false])} do
+      {{n, ""}, {:ok, salt}} -> n > 0 and salt == ""
+      _ -> false
     end
-  end
-end
-''',
-}
-for k, v in small.items():
-    open(f'.diag/p/{k}.alc', 'w').write(v)
-    print(f'run {k}:', first(subprocess.run(['alchem', 'run', f'.diag/p/{k}.alc'], capture_output=True, text=True)), flush=True)
+'''
+decodes = '''    case {Base.decode64(stored, [padding: false]), Base.decode64(password, [padding: false])} do
+      {{:ok, salt}, {:ok, key}} -> salt == key
+      _ -> false
+    end
+'''
+parse_rest = '''    case {Integer.parse(stored), 1} do
+      {{n, ""}, _} -> n > 0
+      _ -> false
+    end
+'''
+nested = '''    case String.split(stored, "$") do
+      ["", _, count, salt_text, key_text] ->
+        case {Integer.parse(count), Base.decode64(salt_text, [padding: false]), Base.decode64(key_text, [padding: false])} do
+          {{n, ""}, {:ok, salt}, {:ok, key}} -> n > 0 and salt == key
+          _ -> false
+        end
+      _ -> false
+    end
+'''
+for k, b in {'three': three, 'two': two, 'two_inline': two_inline, 'decodes': decodes, 'parse_rest': parse_rest, 'nested': nested}.items():
+    open(f'.diag/p/{k}.alc', 'w').write(prog(b))
+    for cmd in ['check', 'run']:
+        print(f'{cmd} {k}:', first(subprocess.run(['alchem', cmd, f'.diag/p/{k}.alc'], capture_output=True, text=True)), flush=True)
