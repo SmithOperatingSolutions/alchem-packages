@@ -21,7 +21,7 @@ defmodule DiskStore do
       alx> File.rm(path)
       ok({})
   """
-  require "alchem" "v0.4.2"
+  require "alchem" "v0.7.2"
 
   # The file is a log: magic, then records. A record is the length of its
   # body and the body's CRC-32, four bytes each with the lowest first, then
@@ -88,7 +88,7 @@ defmodule DiskStore do
           case load(path, full) do
             error(reason) -> {error(reason), reg}
             ok(held) ->
-              agent = Agent.start(fn -> held end)
+              {:ok, agent} = Agent.start(fn -> held end)
               opened = %Opened{id: reg.next, held: agent}
               {ok(%Store{id: reg.next, path: full, held: agent}), %Opens{next: reg.next + 1, open: Map.put(reg.open, full, opened)}}
           end
@@ -188,7 +188,10 @@ defmodule DiskStore do
   def update(store: Store, key: string, change: fn[option[string], option[string]]): result[option[string], string] do
     seen = Agent.get(store.held, fn held ->
       if held.open do
-        some(Map.fetch(held.values, key))
+        case Map.fetch(held.values, key) do
+          {:ok, value} -> some(some(value))
+          :error -> some(none)
+        end
       else
         none
       end
@@ -240,7 +243,10 @@ defmodule DiskStore do
   def get(store: Store, key: string): option[string] do
     found = Agent.get(store.held, fn held ->
       if held.open do
-        some(Map.fetch(held.values, key))
+        case Map.fetch(held.values, key) do
+          {:ok, value} -> some(some(value))
+          :error -> some(none)
+        end
       else
         none
       end
@@ -356,12 +362,12 @@ defmodule DiskStore do
     case found do
       some(agent) -> agent
       none ->
-        try do
-          Agent.start(fn(): Opens do
-            %Opens{next: 1, open: %{}}
-          end, [name: :alchem_disk_store_registry])
-        rescue
-          _ -> registry()
+        started = Agent.start(fn(): Opens do
+          %Opens{next: 1, open: %{}}
+        end, [name: :alchem_disk_store_registry])
+        case started do
+          {:ok, agent} -> agent
+          {:error, {:already_started, agent}} -> agent
         end
     end
   end
@@ -408,11 +414,11 @@ defmodule DiskStore do
 
   defp append(held: Held, changes: list[Change]): result[Held, string] do
     entry = record(changes)
-    written = with ok(_) <- File.write(held.path, entry, [:append, :binary]),
-         ok(_) <- File.sync(held.path) do
+    written = with :ok <- File.write(held.path, entry, [:append, :binary]),
+         :ok <- File.sync(held.path) do
       ok({})
     else
-      error(reason) -> error(reason)
+      {:error, reason} -> error(Atom.to_string(reason))
     end
     case written do
       ok(_) ->
@@ -443,13 +449,13 @@ defmodule DiskStore do
 
   defp replace(path: string, text: string): result[tuple[], string] do
     beside = path <> ".compact"
-    written = with ok(_) <- File.write(beside, text, [:binary]),
-         ok(_) <- File.sync(beside),
-         ok(_) <- File.rename(beside, path),
-         ok(_) <- File.sync(Path.dirname(path)) do
+    written = with :ok <- File.write(beside, text, [:binary]),
+         :ok <- File.sync(beside),
+         :ok <- File.rename(beside, path),
+         :ok <- File.sync(Path.dirname(path)) do
       ok({})
     else
-      error(reason) -> error(problem(reason))
+      {:error, reason} -> error(Atom.to_string(reason))
     end
     case written do
       ok(_) -> ok({})
@@ -464,12 +470,8 @@ defmodule DiskStore do
   defp load(path: string, full: string): result[Held, string] do
     read = case File.read_binary(full) do
       ok(data) -> ok(data)
-      error(reason) ->
-        if problem(reason) == "enoent" do
-          ok("")
-        else
-          error(problem(reason))
-        end
+      error(:enoent) -> ok("")
+      error(reason) -> error(Atom.to_string(reason))
     end
     case read do
       error(reason) -> error(reason)
@@ -478,17 +480,17 @@ defmodule DiskStore do
         fresh = byte_size(data) == 0 or (byte_size(data) < byte_size(@magic) and String.starts_with?(@magic, data))
         cond do
           fresh ->
-            made = with ok(_) <- File.write(full, @magic, [:binary]),
-                 ok(_) <- File.sync(full),
-                 ok(_) <- File.sync(Path.dirname(full)) do
+            made = with :ok <- File.write(full, @magic, [:binary]),
+                 :ok <- File.sync(full),
+                 :ok <- File.sync(Path.dirname(full)) do
               ok({})
             else
-              error(reason) -> error(reason)
+              {:error, reason} -> error(Atom.to_string(reason))
             end
             case made do
               ok(_) ->
                 ok(%Held{open: true, path: full, values: %{}, size: byte_size(@magic), live: byte_size(@magic)})
-              error(reason) -> error(problem(reason))
+              error(reason) -> error(reason)
             end
           not String.starts_with?(data, @magic) -> error(path <> " is not a store")
           true ->
@@ -614,21 +616,6 @@ defmodule DiskStore do
       Binary.encode(n, 1, :big)
     else
       Binary.encode(Bitwise.bor(Bitwise.band(n, 127), 128), 1, :big) <> varint(Bitwise.bsr(n, 7))
-    end
-  end
-
-  # A file error in the words the File module uses for it.
-  defp problem(reason: string): string do
-    cond do
-      # Unix and Windows say each of these in their own words.
-      String.ends_with?(reason, "no such file or directory") -> "enoent"
-      String.ends_with?(reason, "cannot find the file specified.") -> "enoent"
-      String.ends_with?(reason, "cannot find the path specified.") -> "enoent"
-      String.ends_with?(reason, "permission denied") -> "eacces"
-      String.ends_with?(reason, "Access is denied.") -> "eacces"
-      String.ends_with?(reason, "file exists") -> "eexist"
-      String.ends_with?(reason, "file already exists.") -> "eexist"
-      true -> reason
     end
   end
 end

@@ -193,7 +193,7 @@ defmodule DiskStoreTest do
       assert(Process.receive(done, 5000) == {true, true})
     end)
     assert(DiskStore.keys(store) == ["job:1", "job:2", "job:3", "job:4"])
-    agent = Agent.start_link(fn -> store end)
+    {:ok, agent} = Agent.start_link(fn -> store end)
     assert(Agent.get(agent, fn held -> DiskStore.size(held) end) == 4)
     # An update whose function fails changes nothing and leaves the store usable.
     assert_raise("no change", fn ->

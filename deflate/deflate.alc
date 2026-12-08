@@ -13,7 +13,7 @@ defmodule Deflate do
       alx> Deflate.decompress(packed) == ok(text)
       true
   """
-  require "alchem" "v0.4.2"
+  require "alchem" "v0.7.2"
 
   # What bounds decompressed data unless a limit is given.
   @default_limit 16777216

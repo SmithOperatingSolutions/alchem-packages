@@ -40,7 +40,7 @@ alchem doc github.com/SmithOperatingSolutions/alchem-packages@v0.2.0/disk_store/
 
 Inside a project that imports it, `alchem doc DiskStore`, `alchem doc DiskStore.update` and `alchem doc --search text` find it too.
 
-Each file says the oldest Alchem release it works with, as `require "alchem" "v0.4.2"`: v0.3.8 for `password`, v0.3.10 for `option_parser` and `version`, and v0.4.2 for `deflate`, `disk_store` and `websocket`, which are written for the native compiler and use the `Binary` module, `Crypto.crc32` and `File.sync`. A program on an older release imports `v0.2.0` of these three.
+Every package needs Alchem v0.7.2 or newer, and each file says so, as `require "alchem" "v0.7.2"`: they use the library's results as Elixir gives them, such as `{:ok, pid}` from `Agent.start`, and v0.7.2 is the first release that gives them on Windows. A program on a release before v0.4.0 imports `v0.2.0`.
 
 ## Moving from the library
 
@@ -78,17 +78,13 @@ A package may import another one here by its path, as `websocket` imports `../de
 
 ## Development
 
-You need the compiler, v0.4.2 or newer. Its installer puts the native `alchem` in `~/.local/bin` on macOS and Linux:
+You need the compiler, v0.7.2 or newer. Its installer puts the native `alchem` in `~/.local/bin` on macOS and Linux:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SmithOperatingSolutions/alchem/main/install.sh | sh
 ```
 
-On Windows, `irm https://raw.githubusercontent.com/SmithOperatingSolutions/alchem/main/install.ps1 | iex` does the same. To try a change to the compiler before it is released, build its main branch with Go 1.27 or newer instead:
-
-```bash
-go install github.com/SmithOperatingSolutions/alchem/cmd/alchem@main
-```
+On Windows, `irm https://raw.githubusercontent.com/SmithOperatingSolutions/alchem/main/install.ps1 | iex` does the same. To try a change to the compiler before it is released, build its main branch as its [native README](https://github.com/SmithOperatingSolutions/alchem/blob/main/native/README.md) says; the Go compiler there is no longer kept up to date.
 
 ```bash
 alchem test .
@@ -98,7 +94,7 @@ alchem test .
 alchem fmt --check .
 ```
 
-CI runs these on Linux, macOS and Windows, on every change and every night: against the compiler's main branch, so that a change to the compiler that breaks a package is seen before either is released; against the native alchem of the latest release, as its installers give it, and of v0.4.2, the oldest release every package builds with; and against v0.3.10, with the packages that still build there.
+CI runs these on Linux, macOS and Windows, on every change and every night, with the native alchem of v0.7.2, as its installers give it.
 
 ## License
 

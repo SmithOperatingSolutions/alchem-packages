@@ -20,19 +20,16 @@ concurrency:
 # runs here; the trailing comment records the release each SHA belongs to.
 jobs:
   test:
-    # Every package is tested with the compiler's main branch, which is
-    # where a change that breaks a package shows first, and with the latest
-    # release, which is what most people have. A release is the native
-    # alchem its installers give, as people install it; main is built with
-    # Go, since it has no release. v0.4.2 is the oldest release the newest
-    # packages need, and v0.3.10 tests the packages that still work with
-    # the releases before it.
+    # Every package is tested with the native alchem of v0.7.2, the release
+    # they all require, as its installers give it. The compiler's main
+    # branch is not tested: its Go build is no longer kept up to date, and
+    # the native one has no release.
     name: Test (${{ matrix.os }}, Alchem ${{ matrix.alchem }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        alchem: [main, v0.4.6, v0.4.2, v0.3.10]
+        alchem: [v0.7.2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -40,13 +37,6 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Go builds main, and the releases up to v0.3.11, written in Go,
-      # build programs with it.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: matrix.alchem == 'main' || startsWith(matrix.alchem, 'v0.3.')
-        with:
-          go-version: 1.27.x
-          cache: false
       - name: Install the compiler
         env:
           ALCHEM_VERSION: ${{ matrix.alchem }}
@@ -54,12 +44,9 @@ jobs:
           # The installers are taken from a release, not from the compiler's
           # main branch; each checks what it downloads against the
           # release's checksums.txt.
-          INSTALLERS: https://raw.githubusercontent.com/SmithOperatingSolutions/alchem/v0.4.6
+          INSTALLERS: https://raw.githubusercontent.com/SmithOperatingSolutions/alchem/v0.7.2
         run: |
-          if [ "$ALCHEM_VERSION" = main ]; then
-            go install github.com/SmithOperatingSolutions/alchem/cmd/alchem@main
-            echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          elif [ "$RUNNER_OS" = Windows ]; then
+          if [ "$RUNNER_OS" = Windows ]; then
             pwsh -NoProfile -Command "irm $INSTALLERS/install.ps1 | iex"
             echo "$ALCHEM_INSTALL_DIR" >> "$GITHUB_PATH"
           else
@@ -77,7 +64,7 @@ jobs:
           for dir in $(find . -name '*.alc' -not -path './.git/*' -exec dirname {} \; | sort -u); do
             need=$(grep -h '^ *require "alchem"' "$dir"/*.alc | sed 's/.*"\(v[0-9.]*\)".*/\1/' | sort -V | tail -1)
             newest=$(printf '%s\n%s\n' "$need" "${{ matrix.alchem }}" | sort -V | tail -1)
-            if [ "${{ matrix.alchem }}" = main ] || [ -z "$need" ] || [ "$newest" = "${{ matrix.alchem }}" ]; then
+            if [ -z "$need" ] || [ "$newest" = "${{ matrix.alchem }}" ]; then
               dirs="$dirs $dir"
             else
               echo "skipping $dir: it needs Alchem $need"
@@ -87,7 +74,7 @@ jobs:
       - name: Format
         # Formatting is checked once, by the compiler the packages are
         # written with.
-        if: matrix.alchem == 'main'
+        if: matrix.alchem == 'v0.7.2'
         run: alchem fmt --check .
       - name: Check
         run: |
