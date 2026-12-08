@@ -40,7 +40,7 @@ alchem doc github.com/SmithOperatingSolutions/alchem-packages@v0.2.0/disk_store/
 
 Inside a project that imports it, `alchem doc DiskStore`, `alchem doc DiskStore.update` and `alchem doc --search text` find it too.
 
-Every package needs Alchem v0.7.1 or newer, and each file says so, as `require "alchem" "v0.7.1"`: they use the library's results as Elixir gives them, such as `{:ok, pid}` from `Agent.start`. A program on a release before v0.4.0 imports `v0.2.0`.
+Every package needs Alchem v0.7.2 or newer, and each file says so, as `require "alchem" "v0.7.2"`: they use the library's results as Elixir gives them, such as `{:ok, pid}` from `Agent.start`, and v0.7.2 is the first release that gives them on Windows. A program on a release before v0.4.0 imports `v0.2.0`.
 
 ## Moving from the library
 
@@ -78,7 +78,7 @@ A package may import another one here by its path, as `websocket` imports `../de
 
 ## Development
 
-You need the compiler, v0.7.1 or newer. Its installer puts the native `alchem` in `~/.local/bin` on macOS and Linux:
+You need the compiler, v0.7.2 or newer. Its installer puts the native `alchem` in `~/.local/bin` on macOS and Linux:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SmithOperatingSolutions/alchem/main/install.sh | sh
@@ -94,7 +94,7 @@ alchem test .
 alchem fmt --check .
 ```
 
-CI runs these on Linux, macOS and Windows, on every change and every night, with the native alchem of v0.7.1, as its installers give it.
+CI runs these on Linux, macOS and Windows, on every change and every night, with the native alchem of v0.7.2, as its installers give it.
 
 ## License
 
