@@ -55,10 +55,6 @@ jobs:
           fi
       - name: Version
         run: alchem version
-      - name: Diagnose
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        run: python .diag/bisect.py
       - name: Packages
         id: packages
         run: |
