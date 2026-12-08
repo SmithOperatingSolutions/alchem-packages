@@ -7,7 +7,7 @@ defmodule WebSocketProtocol do
   and writes the socket.
   """
   import "../deflate/deflate.alc"
-  require "alchem" "v0.4.2"
+  require "alchem" "v0.7.1"
 
   # The constant RFC 6455 joins to a client's key to prove that a server
   # understood the handshake.
@@ -126,7 +126,7 @@ defmodule WebSocketProtocol do
     else
       limit
     end
-    state = Agent.start(fn ->
+    {:ok, state} = Agent.start(fn ->
       %State{limit: bound, pieces: [], held: 0, wanted: 0, parts: [], size: 0, kind: 0, packed: false, replies: [], events: [], closing: false, shutting: false, closed: false, ended: false, active: 0, pumping: false}
     end)
     %Protocol{state: state, client: client, deflate: deflate}

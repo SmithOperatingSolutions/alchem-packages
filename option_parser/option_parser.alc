@@ -4,7 +4,7 @@ defmodule OptionParser do
   System.argv(): --name value, --name=value, --flag, --no-flag and short
   aliases such as -v.
   """
-  require "alchem" "v0.3.10"
+  require "alchem" "v0.7.1"
 
   # How arguments are read: the type of each switch, the long name of each
   # short one, whether a switch that is not listed is invalid, and whether

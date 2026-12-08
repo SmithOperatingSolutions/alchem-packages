@@ -11,7 +11,7 @@ defmodule WebSocket do
   by servers; one process reads it at a time.
   """
   import "protocol.alc"
-  require "alchem" "v0.4.2"
+  require "alchem" "v0.7.1"
 
   # How long one read of the connection waits: a process closing a socket
   # that another is reading waits no longer than this for its turn.
@@ -198,7 +198,7 @@ defmodule WebSocket do
     if ms < 0 do
       ms
     else
-      max(0, ms - (Time.monotonic() - started) / 1000)
+      max(0, ms - div(Time.monotonic() - started, 1000))
     end
   end
 
