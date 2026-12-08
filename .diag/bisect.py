@@ -1,22 +1,50 @@
-import subprocess, os
+import subprocess, os, re
 def first(r): return (r.stdout + r.stderr).strip().splitlines()[:1] or 'ok'
 os.makedirs('.diag/p', exist_ok=True)
-probe = b'''defmodule Probe do
+src = open('password/password.alc').read()
+def nodocs(s): return re.sub(r'\n  @(module)?doc """.*?"""', '', s, flags=re.S)
+variants = {
+  'as_is': src,
+  'no_docs': nodocs(src),
+  'no_require': src.replace('  require "alchem" "v0.7.1"\n', ''),
+  'no_docs_no_require': nodocs(src).replace('  require "alchem" "v0.7.1"\n', ''),
+  'renamed': src.replace('Password', 'Pw'),
+}
+for k, v in variants.items():
+    open(f'.diag/p/{k}.alc', 'w').write(v)
+    print(f'check {k}:', first(subprocess.run(['alchem', 'check', f'.diag/p/{k}.alc'], capture_output=True, text=True)), flush=True)
+small = {
+ 'parse_tuple': '''defmodule Probe do
+  def ok?(text: string): boolean do
+    case {Integer.parse(text), Base.decode64(text, [padding: false])} do
+      {{n, ""}, {:ok, _}} -> n > 0
+      _ -> false
+    end
+  end
   def main() do
-    {:ok, a} = Agent.start(fn -> 1 end)
-    IO.inspect(Agent.get(a, fn n -> n end))
+    IO.inspect(ok?("12"))
   end
 end
-'''
-open('.diag/p/lf.alc', 'wb').write(probe)
-open('.diag/p/crlf.alc', 'wb').write(probe.replace(b'\n', b'\r\n'))
-for f in ['lf', 'crlf']:
-    for cmd in ['check', 'run']:
-        print(f'{cmd} probe {f}:', first(subprocess.run(['alchem', cmd, f'.diag/p/{f}.alc'], capture_output=True, text=True)), flush=True)
-raw = open('password/password.alc', 'rb').read()
-print('password has CRLF:', b'\r\n' in raw, flush=True)
-open('.diag/p/password_lf.alc', 'wb').write(raw.replace(b'\r\n', b'\n'))
-print('check password LF:', first(subprocess.run(['alchem', 'check', '.diag/p/password_lf.alc'], capture_output=True, text=True)), flush=True)
-raw = open('disk_store/disk_store.alc', 'rb').read()
-open('.diag/p/disk_store_lf.alc', 'wb').write(raw.replace(b'\r\n', b'\n'))
-print('check disk_store LF:', first(subprocess.run(['alchem', 'check', '.diag/p/disk_store_lf.alc'], capture_output=True, text=True)), flush=True)
+''',
+ 'parse_only': '''defmodule Probe do
+  def main() do
+    case Integer.parse("12") do
+      {n, ""} -> IO.inspect(n)
+      _ -> IO.puts("no")
+    end
+  end
+end
+''',
+ 'decode_only': '''defmodule Probe do
+  def main() do
+    case Base.decode64("YWI=") do
+      {:ok, t} -> IO.inspect(t)
+      :error -> IO.puts("no")
+    end
+  end
+end
+''',
+}
+for k, v in small.items():
+    open(f'.diag/p/{k}.alc', 'w').write(v)
+    print(f'run {k}:', first(subprocess.run(['alchem', 'run', f'.diag/p/{k}.alc'], capture_output=True, text=True)), flush=True)
