@@ -17,7 +17,7 @@ Import a file by the repository, a version and its path:
 
 ```elixir
 defmodule Main do
-  import "github.com/SmithOperatingSolutions/alchem-packages@v0.2.0/password/password.alc"
+  import "github.com/SmithOperatingSolutions/alchem-packages@v0.3.0/password/password.alc"
 
   def main() do
     stored = Password.hash("correct horse")
@@ -35,7 +35,7 @@ The first build fetches the package and records its content in `alchem.lock` bes
 Read a package's documentation from the command line:
 
 ```bash
-alchem doc github.com/SmithOperatingSolutions/alchem-packages@v0.2.0/disk_store/disk_store.alc
+alchem doc github.com/SmithOperatingSolutions/alchem-packages@v0.3.0/disk_store/disk_store.alc
 ```
 
 Inside a project that imports it, `alchem doc DiskStore`, `alchem doc DiskStore.update` and `alchem doc --search text` find it too.
