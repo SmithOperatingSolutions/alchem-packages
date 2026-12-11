@@ -11,7 +11,7 @@ defmodule WebSocket do
   by servers; one process reads it at a time.
   """
   import "protocol.alc"
-  require "alchem" "v0.7.2"
+  require "alchem" "v0.7.8"
 
   # How long one read of the connection waits: a process closing a socket
   # that another is reading waits no longer than this for its turn.
@@ -75,51 +75,77 @@ defmodule WebSocket do
   end
 
   def upgrade(request: HTTP.Request, options: list[tuple[atom, integer]]): result[Socket, string] do
-    limit = Enum.reduce(options, 0, fn option, limit ->
-      name = elem(option, 0)
-      value = elem(option, 1)
-      cond do
-        name == :max_message_bytes and value > 0 -> value
-        name == :max_message_bytes ->
-          raise("WebSocket.upgrade: max_message_bytes: must be positive")
-        name == :compress -> limit
-        true -> raise(unknown_upgrade(name))
-      end
-    end)
-    compress = Enum.any?(options, fn option -> elem(option, 0) == :compress and elem(option, 1) != 0 end)
+    limit =
+      Enum.reduce(options, 0, fn option, limit ->
+        name = elem(option, 0)
+        value = elem(option, 1)
+
+        cond do
+          name == :max_message_bytes and value > 0 ->
+            value
+
+          name == :max_message_bytes ->
+            raise("WebSocket.upgrade: max_message_bytes: must be positive")
+
+          name == :compress ->
+            limit
+
+          true ->
+            raise(unknown_upgrade(name))
+        end
+      end)
+
+    compress =
+      Enum.any?(options, fn option -> elem(option, 0) == :compress and elem(option, 1) != 0 end)
+
     accept(request, limit, compress)
   end
 
   def upgrade(request: HTTP.Request, options: list[tuple[atom, boolean]]): result[Socket, string] do
-    compress = Enum.reduce(options, false, fn option, _ ->
-      if elem(option, 0) != :compress do
-        raise(unknown_upgrade(elem(option, 0)))
-      end
-      elem(option, 1)
-    end)
+    compress =
+      Enum.reduce(options, false, fn option, _ ->
+        if elem(option, 0) != :compress do
+          raise(unknown_upgrade(elem(option, 0)))
+        end
+
+        elem(option, 1)
+      end)
+
     accept(request, 0, compress)
   end
 
   defp unknown_upgrade(name: atom): string do
-    "WebSocket.upgrade: unknown option :" <> Atom.to_string(name) <> "; the options are max_message_bytes: and compress:"
+    "WebSocket.upgrade: unknown option :" <>
+      Atom.to_string(name) <> "; the options are max_message_bytes: and compress:"
   end
 
   defp accept(request: HTTP.Request, limit: integer, compress: boolean): result[Socket, string] do
     names = Enum.map(request.headers, fn header -> elem(header, 0) end)
     values = Enum.map(request.headers, fn header -> elem(header, 1) end)
+
     case WebSocketProtocol.accept(request.method, names, values, compress) do
-      error(reason) -> error(reason)
+      error(reason) ->
+        error(reason)
+
       ok(answer) ->
         case HTTP.take_over(request) do
           error("the connection has already been taken over") ->
             error("the request has already been upgraded")
+
           error("HTTP.take_over must be called by the process handling the request") ->
             error("WebSocket.upgrade must be called by the process handling the request")
-          error(reason) -> error(reason)
+
+          error(reason) ->
+            error(reason)
+
           ok(conn) ->
             case TCP.send(conn, answer.response) do
               ok(_) ->
-                ok(%Socket{conn: conn, protocol: WebSocketProtocol.new(false, limit, answer.deflate)})
+                ok(%Socket{
+                  conn: conn,
+                  protocol: WebSocketProtocol.new(false, limit, answer.deflate)
+                })
+
               error(reason) ->
                 TCP.close(conn)
                 error(reason)
@@ -149,30 +175,45 @@ defmodule WebSocket do
   def connect(address: string, ms: integer, options: list[tuple[atom, string]], headers: list[tuple[string, string]]): result[Socket, string] do
     Enum.each(options, fn option ->
       if not Enum.member?([:ca_file, :insecure, :origin, :compress], elem(option, 0)) do
-        raise("WebSocket.connect: unknown option :" <> Atom.to_string(elem(option, 0)) <> "; the options are ca_file:, insecure:, origin: and compress:")
+        raise(
+          "WebSocket.connect: unknown option :" <>
+            Atom.to_string(elem(option, 0)) <>
+            "; the options are ca_file:, insecure:, origin: and compress:"
+        )
       end
     end)
+
     compress = setting(options, :compress) == "true"
     names = Enum.map(headers, fn header -> elem(header, 0) end)
     values = Enum.map(headers, fn header -> elem(header, 1) end)
     started = Time.monotonic()
+
     case WebSocketProtocol.ask(address, setting(options, :origin), compress, names, values) do
-      error(reason) -> error(reason)
+      error(reason) ->
+        error(reason)
+
       ok(offer) ->
-        opened = if offer.secure do
-          trust = Enum.filter(options, fn option ->
-            elem(option, 0) == :ca_file or elem(option, 0) == :insecure
-          end)
-          TCP.connect_tls(offer.address, ms, [{:server_name, offer.name} | trust])
-        else
-          TCP.connect(offer.address, ms)
-        end
+        opened =
+          if offer.secure do
+            trust =
+              Enum.filter(options, fn option ->
+                elem(option, 0) == :ca_file or elem(option, 0) == :insecure
+              end)
+
+            TCP.connect_tls(offer.address, ms, [{:server_name, offer.name} | trust])
+          else
+            TCP.connect(offer.address, ms)
+          end
+
         case opened do
-          error(reason) -> error(reason)
+          error(reason) ->
+            error(reason)
+
           ok(conn) ->
             case handshake(conn, offer, compress, ms, started) do
               ok(deflate) ->
                 ok(%Socket{conn: conn, protocol: WebSocketProtocol.new(true, 0, deflate)})
+
               error(reason) ->
                 TCP.close(conn)
                 error(reason)
@@ -204,10 +245,14 @@ defmodule WebSocket do
 
   defp handshake(conn: socket, offer: WebSocketProtocol.Offer, compress: boolean, ms: integer, started: integer): result[boolean, string] do
     case TCP.send(conn, offer.request) do
-      error(reason) -> error(reason)
+      error(reason) ->
+        error(reason)
+
       ok(_) ->
         case TCP.recv_line(conn, left(ms, started)) do
-          error(reason) -> error(reason)
+          error(reason) ->
+            error(reason)
+
           ok(status) ->
             case head(conn, ms, started, []) do
               error(reason) -> error(reason)
@@ -220,8 +265,12 @@ defmodule WebSocket do
   # The header lines of a response, up to the empty line that ends them.
   defp head(conn: socket, ms: integer, started: integer, lines: list[string]): result[list[string], string] do
     case TCP.recv_line(conn, left(ms, started)) do
-      error(reason) -> error(reason)
-      ok("") -> ok(lines)
+      error(reason) ->
+        error(reason)
+
+      ok("") ->
+        ok(lines)
+
       ok(line) ->
         if length(lines) >= 200 do
           error("the server sent too many headers")
@@ -248,10 +297,14 @@ defmodule WebSocket do
 
   defp transmit(ws: Socket, op: integer, data: string): result[tuple[], string] do
     case WebSocketProtocol.message(ws.protocol, op, data) do
-      error(reason) -> error(reason)
+      error(reason) ->
+        error(reason)
+
       ok(frame) ->
         case TCP.send(ws.conn, frame) do
-          ok(_) -> ok({})
+          ok(_) ->
+            ok({})
+
           error(reason) ->
             TCP.close(ws.conn)
             error(reason)
@@ -276,13 +329,21 @@ defmodule WebSocket do
 
   defp next(ws: Socket, ms: integer, started: integer): result[Event, string] do
     answer(ws)
+
     case WebSocketProtocol.take(ws.protocol) do
-      some(event) -> ok(given(ws, event))
+      some(event) ->
+        ok(given(ws, event))
+
       none ->
         remaining = left(ms, started)
+
         cond do
-          WebSocketProtocol.ended(ws.protocol) -> error("closed")
-          remaining == 0 -> error("timeout")
+          WebSocketProtocol.ended(ws.protocol) ->
+            error("closed")
+
+          remaining == 0 ->
+            error("timeout")
+
           true ->
             read(ws, remaining)
             next(ws, ms, started)
@@ -293,11 +354,13 @@ defmodule WebSocket do
   # Reads the connection once, for no longer than a slice, and gives what
   # arrived to the protocol.
   defp read(ws: Socket, remaining: integer): boolean do
-    wait = if remaining < 0 or remaining > @slice do
-      @slice
-    else
-      remaining
-    end
+    wait =
+      if remaining < 0 or remaining > @slice do
+        @slice
+      else
+        remaining
+      end
+
     case TCP.recv(ws.conn, 0, wait) do
       ok(data) -> WebSocketProtocol.feed(ws.protocol, data)
       error("timeout") -> false
@@ -309,7 +372,9 @@ defmodule WebSocket do
   # closing handshake the other end began.
   defp answer(ws: Socket): boolean do
     case WebSocketProtocol.reply(ws.protocol) do
-      none -> true
+      none ->
+        true
+
       some(frame) ->
         TCP.send(ws.conn, frame)
         answer(ws)
@@ -319,11 +384,16 @@ defmodule WebSocket do
   # The event a reader is given. The last one drops the connection.
   defp given(ws: Socket, event: WebSocketProtocol.Event): Event do
     case event.kind do
-      "text" -> Event.text(event.text)
-      "binary" -> Event.binary(event.text)
+      "text" ->
+        Event.text(event.text)
+
+      "binary" ->
+        Event.binary(event.text)
+
       "closed" ->
         TCP.close(ws.conn)
         Event.closed(event.code, event.text)
+
       _ ->
         TCP.close(ws.conn)
         Event.error(event.text)
@@ -342,21 +412,28 @@ defmodule WebSocket do
 
   def close(ws: Socket, code: integer, reason: string): boolean do
     if code != 1000 and (code < 3000 or code > 4999) do
-      raise("WebSocket.close: the code must be 1000 or 3000 to 4999, not " <> Integer.to_string(code))
+      raise(
+        "WebSocket.close: the code must be 1000 or 3000 to 4999, not " <> Integer.to_string(code)
+      )
     end
+
     if byte_size(reason) > 123 or not String.valid?(reason) do
       raise("WebSocket.close: the reason must be valid text of at most 123 bytes")
     end
+
     finish(ws, code, reason)
   end
 
   defp finish(ws: Socket, code: integer, reason: string): boolean do
     case WebSocketProtocol.shut(ws.protocol, code, reason) do
-      none -> false
+      none ->
+        false
+
       some(closing) ->
         if closing.send do
           TCP.send(ws.conn, closing.frame)
         end
+
         await(ws, Time.monotonic())
         WebSocketProtocol.closed(ws.protocol)
         TCP.close(ws.conn)
@@ -369,6 +446,7 @@ defmodule WebSocket do
   defp await(ws: Socket, started: integer): boolean do
     answer(ws)
     remaining = left(1000, started)
+
     if WebSocketProtocol.ended(ws.protocol) or remaining == 0 do
       true
     else
@@ -394,36 +472,55 @@ defmodule WebSocket do
   """
   def setopts(ws: Socket, options: list[tuple[atom, atom]]): result[tuple[], string] do
     to: pid[Event] = Process.self(64)
-    Enum.each(options, fn option ->
-      count = case option do
-        {:active, :true} -> -1
-        {:active, :once} -> 1
-        {:active, :false} -> 0
-        _ -> raise("WebSocket.setopts: the option is active: true, :once or false")
+
+    Enum.each(
+      options,
+      fn option ->
+        count =
+          case option do
+            {:active, :true} -> -1
+            {:active, :once} -> 1
+            {:active, :false} -> 0
+            _ -> raise("WebSocket.setopts: the option is active: true, :once or false")
+          end
+
+        if WebSocketProtocol.activate(ws.protocol, count) do
+          Process.spawn(
+            fn(self: pid[integer]): integer do
+              pump(ws, to)
+            end,
+            1
+          )
+        end
       end
-      if WebSocketProtocol.activate(ws.protocol, count) do
-        Process.spawn(fn(self: pid[integer]): integer do
-          pump(ws, to)
-        end, 1)
-      end
-    end)
+    )
+
     ok({})
   end
 
   # Sends events to a process while the socket is active.
   defp pump(ws: Socket, to: pid[Event]): integer do
     answer(ws)
+
     cond do
-      not WebSocketProtocol.pumping(ws.protocol) -> 0
+      not WebSocketProtocol.pumping(ws.protocol) ->
+        0
+
       true ->
         case WebSocketProtocol.take(ws.protocol) do
           some(event) ->
-            last = WebSocketProtocol.sending(ws.protocol, event.kind == "closed" or event.kind == "error")
+            last =
+              WebSocketProtocol.sending(
+                ws.protocol,
+                event.kind == "closed" or event.kind == "error"
+              )
+
             if deliver(to, given(ws, event)) and not last do
               pump(ws, to)
             else
               0
             end
+
           none ->
             if WebSocketProtocol.ended(ws.protocol) do
               WebSocketProtocol.sending(ws.protocol, true)

@@ -35,27 +35,35 @@ defmodule WebSocketTest do
       ok(WebSocket.Event.closed(code, reason)) ->
         Process.send(to, WebSocket.Event.closed(code, reason), 1000)
         0
+
       ok(WebSocket.Event.error(reason)) ->
         Process.send(to, WebSocket.Event.error(reason), 1000)
         0
+
       ok(event) ->
         Process.send(to, event, 1000)
         relay(ws, to)
-      error(_) -> 0
+
+      error(_) ->
+        0
     end
   end
 
   # A server whose handler upgrades with a 100-byte limit and relays what
   # the socket gives to the test.
   def relaying(to: pid[WebSocket.Event]): http_server do
-    ok(server) = HTTP.serve("127.0.0.1:0", fn request ->
-      case WebSocket.upgrade(request, [max_message_bytes: 100]) do
-        ok(ws) ->
-          relay(ws, to)
-          HTTP.text(200, "")
-        error(reason) -> HTTP.text(400, reason)
-      end
-    end)
+    ok(server) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        case WebSocket.upgrade(request, max_message_bytes: 100) do
+          ok(ws) ->
+            relay(ws, to)
+            HTTP.text(200, "")
+
+          error(reason) ->
+            HTTP.text(400, reason)
+        end
+      end)
+
     server
   end
 
@@ -66,18 +74,26 @@ defmodule WebSocketTest do
   # A client frame with a zero mask, so that the payload is sent as it is.
   def masked(first: string, payload: string): string do
     size = byte_size(payload)
-    header = cond do
-      size < 126 -> hex(128 + size, 2)
-      size < 65536 -> "FE" <> hex(size, 4)
-      true -> "FF" <> hex(size, 16)
-    end
+
+    header =
+      cond do
+        size < 126 -> hex(128 + size, 2)
+        size < 65536 -> "FE" <> hex(size, 4)
+        true -> "FF" <> hex(size, 16)
+      end
+
     Base.decode16!(first <> header <> "00000000") <> payload
   end
 
   # Opens a raw TCP connection and makes the WebSocket handshake by hand.
   def raw(server: http_server): socket do
     ok(conn) = TCP.connect(HTTP.address(server), 1000)
-    TCP.send(conn, "GET /raw HTTP/1.1\r\nHost: test\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+
+    TCP.send(
+      conn,
+      "GET /raw HTTP/1.1\r\nHost: test\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+
     ok(status) = TCP.recv_line(conn, 1000)
     assert(status == "HTTP/1.1 101 Switching Protocols")
     headers = read_headers(conn, [])
@@ -98,13 +114,18 @@ defmodule WebSocketTest do
     ok(head) = TCP.recv(conn, 2, 1000)
     first = Base.encode16(binary_part(head, 0, 1))
     ok(size) = Integer.parse(Base.encode16(binary_part(head, 1, 1)), 16)
-    count = cond do
-      size == 126 ->
-        ok(extended) = TCP.recv(conn, 2, 1000)
-        ok(n) = Integer.parse(Base.encode16(extended), 16)
-        n
-      true -> size
-    end
+
+    count =
+      cond do
+        size == 126 ->
+          ok(extended) = TCP.recv(conn, 2, 1000)
+          ok(n) = Integer.parse(Base.encode16(extended), 16)
+          n
+
+        true ->
+          size
+      end
+
     if count == 0 do
       {first, ""}
     else
@@ -121,7 +142,12 @@ defmodule WebSocketTest do
   test "text and binary messages in both directions, actively" do
     me: pid[WebSocket.Event] = Process.self(64)
     server = relaying(me)
-    ok(ws) = WebSocket.connect("ws://" <> HTTP.address(server) <> "/chat?room=1", 1000, [origin: "http://example.test"])
+
+    ok(ws) =
+      WebSocket.connect("ws://" <> HTTP.address(server) <> "/chat?room=1", 1000,
+        origin: "http://example.test"
+      )
+
     assert(String.starts_with?(WebSocket.peer(ws), "127.0.0.1:"))
     assert(WebSocket.send(ws, "hello") == ok({}))
     assert(next(me) == WebSocket.Event.text("hello"))
@@ -139,36 +165,48 @@ defmodule WebSocketTest do
 
   test "an active socket delivers to its controlling process" do
     events: pid[WebSocket.Event] = Process.self(64)
-    ok(server) = HTTP.serve("127.0.0.1:0", fn request ->
-      ok(ws) = WebSocket.upgrade(request)
-      WebSocket.send(ws, "one")
-      WebSocket.send(ws, "two")
-      WebSocket.send(ws, "three")
-      WebSocket.close(ws, 4001, "done here")
-      HTTP.text(200, "")
-    end)
+
+    ok(server) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        ok(ws) = WebSocket.upgrade(request)
+        WebSocket.send(ws, "one")
+        WebSocket.send(ws, "two")
+        WebSocket.send(ws, "three")
+        WebSocket.close(ws, 4001, "done here")
+        HTTP.text(200, "")
+      end)
+
     ok(ws) = WebSocket.connect("ws://" <> HTTP.address(server), 1000)
-    assert(WebSocket.setopts(ws, [active: :once]) == ok({}))
+    assert(WebSocket.setopts(ws, active: :once) == ok({}))
     assert(next(events) == WebSocket.Event.text("one"))
     assert(WebSocket.recv(ws, 1000) == ok(WebSocket.Event.text("two")))
-    assert(WebSocket.setopts(ws, [active: :true]) == ok({}))
+    assert(WebSocket.setopts(ws, active: :true) == ok({}))
     assert(next(events) == WebSocket.Event.text("three"))
     assert(next(events) == WebSocket.Event.closed(4001, "done here"))
-    assert(WebSocket.setopts(ws, [active: :false]) == ok({}))
-    numbers: pid[integer] = Process.spawn(fn(self: pid[integer]): integer do
-      Process.receive(self, 60000)
-      0
-    end, 1)
+    assert(WebSocket.setopts(ws, active: :false) == ok({}))
+
+    numbers: pid[integer] =
+      Process.spawn(
+        fn(self: pid[integer]): integer do
+          Process.receive(self, 60000)
+          0
+        end,
+        1
+      )
+
     ok(other) = WebSocket.connect("ws://" <> HTTP.address(server), 1000)
     assert(TCP.controlling_process(other.conn, numbers))
-    assert_raise("the option is active:", fn -> WebSocket.setopts(other, [mode: :true]) end)
-    ok(quiet) = HTTP.serve("127.0.0.1:0", fn request ->
-      ok(silent) = WebSocket.upgrade(request)
-      WebSocket.recv(silent, 3000)
-      HTTP.text(200, "")
-    end)
+    assert_raise("the option is active:", fn -> WebSocket.setopts(other, mode: :true) end)
+
+    ok(quiet) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        ok(silent) = WebSocket.upgrade(request)
+        WebSocket.recv(silent, 3000)
+        HTTP.text(200, "")
+      end)
+
     ok(waiting) = WebSocket.connect("ws://" <> HTTP.address(quiet), 1000)
-    assert(WebSocket.setopts(waiting, [active: :true]) == ok({}))
+    assert(WebSocket.setopts(waiting, active: :true) == ok({}))
     assert(WebSocket.recv(waiting, 10) == error("the socket is active"))
     WebSocket.close(waiting)
     HTTP.stop(quiet)
@@ -176,17 +214,25 @@ defmodule WebSocketTest do
   end
 
   test "a socket closes when its owner ends" do
-    ok(server) = HTTP.serve("127.0.0.1:0", fn request ->
-      ok(_) = WebSocket.upgrade(request)
-      HTTP.text(200, "ignored")
-    end)
+    ok(server) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        ok(_) = WebSocket.upgrade(request)
+        HTTP.text(200, "ignored")
+      end)
+
     ok(ws) = WebSocket.connect("ws://" <> HTTP.address(server), 1000)
     # The connection is dropped without a closing handshake.
     assert(WebSocket.recv(ws, 2000) == ok(WebSocket.Event.closed(1006, "")))
-    keeper: pid[WebSocket.Event] = Process.spawn(fn(self: pid[WebSocket.Event]): integer do
-      Process.receive(self, 60000)
-      0
-    end, 4)
+
+    keeper: pid[WebSocket.Event] =
+      Process.spawn(
+        fn(self: pid[WebSocket.Event]): integer do
+          Process.receive(self, 60000)
+          0
+        end,
+        4
+      )
+
     ok(handed) = WebSocket.connect("ws://" <> HTTP.address(server), 1000)
     assert(WebSocket.controlling_process(handed, keeper))
     HTTP.stop(server)
@@ -194,20 +240,35 @@ defmodule WebSocketTest do
 
   test "processes closing one socket at once close it once" do
     answers: pid[boolean] = Process.self(8)
-    ok(server) = HTTP.serve("127.0.0.1:0", fn request ->
-      ok(ws) = WebSocket.upgrade(request)
-      Process.spawn(fn(self: pid[integer]): integer do
-        Process.send(answers, WebSocket.close(ws), 1000)
-        0
-      end, 1)
-      Process.spawn(fn(self: pid[integer]): integer do
-        Process.send(answers, WebSocket.close(ws, 1000, "left"), 1000)
-        0
-      end, 1)
-      # Ending here closes the socket a third time, as its owner.
-      Process.sleep(100)
-      HTTP.text(200, "")
-    end)
+
+    ok(server) =
+      HTTP.serve(
+        "127.0.0.1:0",
+        fn request ->
+          ok(ws) = WebSocket.upgrade(request)
+
+          Process.spawn(
+            fn(self: pid[integer]): integer do
+              Process.send(answers, WebSocket.close(ws), 1000)
+              0
+            end,
+            1
+          )
+
+          Process.spawn(
+            fn(self: pid[integer]): integer do
+              Process.send(answers, WebSocket.close(ws, 1000, "left"), 1000)
+              0
+            end,
+            1
+          )
+
+          # Ending here closes the socket a third time, as its owner.
+          Process.sleep(100)
+          HTTP.text(200, "")
+        end
+      )
+
     # This end never answers the close frame, so every close is still
     # waiting when the next one starts.
     conn = raw(server)
@@ -222,19 +283,25 @@ defmodule WebSocketTest do
   end
 
   test "requests that are not WebSocket handshakes" do
-    ok(server) = HTTP.serve("127.0.0.1:0", fn request ->
-      case WebSocket.upgrade(request) do
-        ok(ws) ->
-          second = case WebSocket.upgrade(request) do
-            ok(_) -> "upgraded twice"
-            error(reason) -> reason
-          end
-          WebSocket.send(ws, second)
-          WebSocket.recv(ws, 2000)
-          HTTP.text(200, "")
-        error(reason) -> HTTP.text(400, reason)
-      end
-    end)
+    ok(server) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        case WebSocket.upgrade(request) do
+          ok(ws) ->
+            second =
+              case WebSocket.upgrade(request) do
+                ok(_) -> "upgraded twice"
+                error(reason) -> reason
+              end
+
+            WebSocket.send(ws, second)
+            WebSocket.recv(ws, 2000)
+            HTTP.text(200, "")
+
+          error(reason) ->
+            HTTP.text(400, reason)
+        end
+      end)
+
     base = "http://" <> HTTP.address(server)
     common = [{"connection", "Upgrade"}, {"upgrade", "websocket"}]
     key = {"sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="}
@@ -246,17 +313,27 @@ defmodule WebSocketTest do
     ok(keyless) = HTTP.request("GET", base, common ++ [{"sec-websocket-version", "13"}], "")
     assert(keyless.body == "not a WebSocket request: the key is missing or malformed")
     ok(ws) = WebSocket.connect("ws://" <> HTTP.address(server), 1000)
-    assert(WebSocket.recv(ws, 1000) == ok(WebSocket.Event.text("the request has already been upgraded")))
+
+    assert(
+      WebSocket.recv(ws, 1000) ==
+        ok(WebSocket.Event.text("the request has already been upgraded"))
+    )
+
     WebSocket.close(ws)
-    ok(elsewhere) = HTTP.serve("127.0.0.1:0", fn request ->
-      task = Task.async(fn ->
-        case WebSocket.upgrade(request) do
-          ok(_) -> "upgraded"
-          error(reason) -> reason
-        end
+
+    ok(elsewhere) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        task =
+          Task.async(fn ->
+            case WebSocket.upgrade(request) do
+              ok(_) -> "upgraded"
+              error(reason) -> reason
+            end
+          end)
+
+        HTTP.text(400, Task.await(task, 1000))
       end)
-      HTTP.text(400, Task.await(task, 1000))
-    end)
+
     ok(answer) = HTTP.request("GET", "http://" <> HTTP.address(elsewhere), upgrade, "")
     assert(answer.body == "WebSocket.upgrade must be called by the process handling the request")
     HTTP.stop(server)
@@ -278,70 +355,114 @@ defmodule WebSocketTest do
   end
 
   test "headers sent with the handshake" do
-    ok(server) = HTTP.serve("127.0.0.1:0", fn request ->
-      case WebSocket.upgrade(request) do
-        ok(ws) ->
-          cookie = sent(request, "cookie")
-          authorization = sent(request, "authorization")
-          origin = sent(request, "origin")
-          WebSocket.send(ws, cookie <> "|" <> authorization <> "|" <> origin)
-          WebSocket.recv(ws, 5000)
-          HTTP.text(200, "")
-        error(reason) -> HTTP.text(400, reason)
-      end
-    end)
+    ok(server) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        case WebSocket.upgrade(request) do
+          ok(ws) ->
+            cookie = sent(request, "cookie")
+            authorization = sent(request, "authorization")
+            origin = sent(request, "origin")
+            WebSocket.send(ws, cookie <> "|" <> authorization <> "|" <> origin)
+            WebSocket.recv(ws, 5000)
+            HTTP.text(200, "")
+
+          error(reason) ->
+            HTTP.text(400, reason)
+        end
+      end)
+
     address = "ws://" <> HTTP.address(server)
-    ok(signed_in) = WebSocket.connect(address, 1000, [origin: "http://example.test"], [{"Cookie", "session=abc; theme=dark"}, {"Authorization", "Bearer t0ken"}])
-    assert(WebSocket.recv(signed_in, 1000) == ok(WebSocket.Event.text("session=abc; theme=dark|Bearer t0ken|http://example.test")))
+
+    ok(signed_in) =
+      WebSocket.connect(address, 1000, [origin: "http://example.test"], [
+        {"Cookie", "session=abc; theme=dark"},
+        {"Authorization", "Bearer t0ken"}
+      ])
+
+    assert(
+      WebSocket.recv(signed_in, 1000) ==
+        ok(WebSocket.Event.text("session=abc; theme=dark|Bearer t0ken|http://example.test"))
+    )
+
     WebSocket.close(signed_in)
     ok(plain) = WebSocket.connect(address, 1000, [], [])
     assert(WebSocket.recv(plain, 1000) == ok(WebSocket.Event.text("none|none|none")))
     WebSocket.close(plain)
-    assert(refusal(WebSocket.connect(address, 1000, [], [{"Host", "elsewhere"}])) == "the header Host is set by the WebSocket handshake")
+
+    assert(
+      refusal(WebSocket.connect(address, 1000, [], [{"Host", "elsewhere"}])) ==
+        "the header Host is set by the WebSocket handshake"
+    )
+
     assert(WebSocket.connect(address, 1000, [], [{"sec-websocket-key", "x"}]) |> is_error())
-    assert(refusal(WebSocket.connect(address, 1000, [], [{"X-Bad", "a\r\nInjected: yes"}])) == "invalid header \"X-Bad\"")
+
+    assert(
+      refusal(WebSocket.connect(address, 1000, [], [{"X-Bad", "a\r\nInjected: yes"}])) ==
+        "invalid header \"X-Bad\""
+    )
+
     assert(WebSocket.connect(address, 1000, [], [{"Bad Name", "a"}]) |> is_error())
     assert(WebSocket.connect(address, 1000, [], [{"", "a"}]) |> is_error())
     HTTP.stop(server)
   end
 
   test "option and argument failures" do
-    ok(server) = HTTP.serve("127.0.0.1:0", fn request ->
-      text = try do
-        WebSocket.upgrade(request, [max_message_bytes: 0])
-        "accepted"
-      rescue
-        message -> message
-      end
-      other = try do
-        WebSocket.upgrade(request, [other: 1])
-        "accepted"
-      rescue
-        message -> message
-      end
-      HTTP.text(200, text <> "|" <> other)
-    end)
+    ok(server) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        text =
+          try do
+            WebSocket.upgrade(request, max_message_bytes: 0)
+            "accepted"
+          rescue
+            message -> message
+          end
+
+        other =
+          try do
+            WebSocket.upgrade(request, other: 1)
+            "accepted"
+          rescue
+            message -> message
+          end
+
+        HTTP.text(200, text <> "|" <> other)
+      end)
+
     ok(response) = HTTP.get("http://" <> HTTP.address(server))
     assert(String.contains?(response.body, "max_message_bytes: must be positive"))
     assert(String.contains?(response.body, "unknown option :other"))
-    assert_raise("unknown option :other", fn -> WebSocket.connect("ws://127.0.0.1:1", 100, [other: "x"]) end)
+
+    assert_raise("unknown option :other", fn ->
+      WebSocket.connect("ws://127.0.0.1:1", 100, other: "x")
+    end)
+
     assert(WebSocket.connect("ftp://host", 100) |> is_error())
     assert(WebSocket.connect("ws://127.0.0.1:1", 500) |> is_error())
     assert(WebSocket.connect("ws://%zz", 500) |> is_error())
     ok(plain) = HTTP.serve("127.0.0.1:0", fn _ -> HTTP.text(200, "no") end)
+
     case WebSocket.connect("ws://" <> HTTP.address(plain), 1000) do
       error(reason) ->
         assert(reason == "the server did not accept the WebSocket: 200 OK")
-      ok(_) -> flunk("connected")
+
+      ok(_) ->
+        flunk("connected")
     end
-    ok(echo) = HTTP.serve("127.0.0.1:0", fn request ->
-      ok(ws) = WebSocket.upgrade(request)
-      WebSocket.recv(ws, 2000)
-      HTTP.text(200, "")
-    end)
+
+    ok(echo) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        ok(ws) = WebSocket.upgrade(request)
+        WebSocket.recv(ws, 2000)
+        HTTP.text(200, "")
+      end)
+
     ok(ws) = WebSocket.connect("ws://" <> HTTP.address(echo), 1000)
     assert_raise("the code must be 1000 or 3000 to 4999", fn -> WebSocket.close(ws, 1001, "") end)
-    assert_raise("at most 123 bytes", fn -> WebSocket.close(ws, 4000, String.duplicate("x", 124)) end)
+
+    assert_raise("at most 123 bytes", fn ->
+      WebSocket.close(ws, 4000, String.duplicate("x", 124))
+    end)
+
     assert(WebSocket.close(ws, 4000, "bye"))
     assert(not WebSocket.close(ws, 4000, "bye"))
     HTTP.stop(server)
@@ -380,6 +501,7 @@ defmodule WebSocketTest do
   test "frames that break the protocol" do
     me: pid[WebSocket.Event] = Process.self(64)
     server = relaying(me)
+
     cases = [
       {Base.decode16!("8102") <> "hi", "protocol error: the client sent an unmasked frame", "03EA"},
       {masked("C1", "x"), "protocol error: reserved bits are set", "03EA"},
@@ -393,6 +515,7 @@ defmodule WebSocketTest do
       {masked("88", "x"), "protocol error: a close frame with a one-byte body", "03EA"},
       {masked("88", Base.decode16!("03ED")), "protocol error: an invalid close code or reason", "03EA"}
     ]
+
     Enum.each(cases, fn {frame, reason, code} ->
       conn = raw(server)
       TCP.send(conn, frame)
@@ -402,6 +525,7 @@ defmodule WebSocketTest do
       assert(Base.encode16(binary_part(payload, 0, 2)) == code)
       TCP.close(conn)
     end)
+
     dropped = raw(server)
     TCP.close(dropped)
     assert(next(me) == WebSocket.Event.closed(1006, ""))
@@ -409,17 +533,23 @@ defmodule WebSocketTest do
   end
 
   test "long messages use the longer length forms" do
-    ok(server) = HTTP.serve("127.0.0.1:0", fn request ->
-      ok(ws) = WebSocket.upgrade(request)
-      sent: result[tuple[], string] = case WebSocket.recv(ws, 2000) do
-        ok(WebSocket.Event.text(text)) -> WebSocket.send(ws, text <> text)
-        _ -> error("no text")
-      end
-      if sent == ok({}) do
-        WebSocket.recv(ws, 2000)
-      end
-      HTTP.text(200, "")
-    end)
+    ok(server) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        ok(ws) = WebSocket.upgrade(request)
+
+        sent: result[tuple[], string] =
+          case WebSocket.recv(ws, 2000) do
+            ok(WebSocket.Event.text(text)) -> WebSocket.send(ws, text <> text)
+            _ -> error("no text")
+          end
+
+        if sent == ok({}) do
+          WebSocket.recv(ws, 2000)
+        end
+
+        HTTP.text(200, "")
+      end)
+
     ok(ws) = WebSocket.connect("ws://" <> HTTP.address(server), 1000)
     big = String.duplicate("abcdefgh", 5000)
     assert(WebSocket.send(ws, big) == ok({}))
@@ -437,20 +567,23 @@ defmodule WebSocketTest do
     keyfile = certfile <> ".key"
     File.write(certfile, certificate())
     File.write(keyfile, key())
-    ok(server) = HTTP.serve_tls("127.0.0.1:0", fn request ->
-      ok(ws) = WebSocket.upgrade(request)
-      WebSocket.send(ws, "secure")
-      WebSocket.recv(ws, 2000)
-      HTTP.text(200, "")
-    end, [certfile: certfile, keyfile: keyfile])
+
+    ok(server) =
+      HTTP.serve_tls("127.0.0.1:0", fn request ->
+        ok(ws) = WebSocket.upgrade(request)
+        WebSocket.send(ws, "secure")
+        WebSocket.recv(ws, 2000)
+        HTTP.text(200, "")
+      end, certfile: certfile, keyfile: keyfile)
+
     address = "wss://" <> HTTP.address(server)
-    ok(trusted) = WebSocket.connect(address, 2000, [ca_file: certfile])
+    ok(trusted) = WebSocket.connect(address, 2000, ca_file: certfile)
     assert(WebSocket.recv(trusted, 2000) == ok(WebSocket.Event.text("secure")))
-    ok(insecure) = WebSocket.connect(address, 2000, [insecure: "true"])
+    ok(insecure) = WebSocket.connect(address, 2000, insecure: "true")
     assert(WebSocket.recv(insecure, 2000) == ok(WebSocket.Event.text("secure")))
     assert(WebSocket.connect(address, 2000) |> is_error())
-    assert(WebSocket.connect(address, 2000, [ca_file: "/alchem-no-such-file"]) |> is_error())
-    assert(WebSocket.connect(address, 2000, [ca_file: keyfile]) |> is_error())
+    assert(WebSocket.connect(address, 2000, ca_file: "/alchem-no-such-file") |> is_error())
+    assert(WebSocket.connect(address, 2000, ca_file: keyfile) |> is_error())
     WebSocket.close(trusted)
     WebSocket.close(insecure)
     HTTP.stop(server)
@@ -468,14 +601,23 @@ defmodule WebSocketTest do
   def raw_server_with(listener: socket, extra: string, then: string): integer do
     ok(conn) = TCP.accept(listener, 2000)
     lines = read_headers(conn, [])
-    key = Enum.reduce(lines, "", fn line, found ->
-      case String.split(line, ": ") do
-        ["Sec-WebSocket-Key", value] -> value
-        _ -> found
-      end
-    end)
+
+    key =
+      Enum.reduce(lines, "", fn line, found ->
+        case String.split(line, ": ") do
+          ["Sec-WebSocket-Key", value] -> value
+          _ -> found
+        end
+      end)
+
     accept = Base.encode64(Crypto.hash(:sha1, key <> "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
-    TCP.send(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " <> accept <> "\r\n" <> extra <> "\r\n" <> then)
+
+    TCP.send(
+      conn,
+      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " <>
+        accept <> "\r\n" <> extra <> "\r\n" <> then
+    )
+
     TCP.close(conn)
     0
   end
@@ -485,22 +627,40 @@ defmodule WebSocketTest do
     address = "ws://" <> TCP.address(listener) <> "/"
     first = Task.async(fn -> raw_server(listener, masked("81", "x")) end)
     ok(ws) = WebSocket.connect(address, 2000)
-    assert(WebSocket.recv(ws, 2000) == ok(WebSocket.Event.error("protocol error: the server masked a frame")))
+
+    assert(
+      WebSocket.recv(ws, 2000) ==
+        ok(WebSocket.Event.error("protocol error: the server masked a frame"))
+    )
+
     Task.await(first, 2000)
     second = Task.async(fn -> raw_server(listener, Base.decode16!("81")) end)
     ok(cut) = WebSocket.connect(address, 2000)
     assert(WebSocket.recv(cut, 2000) == ok(WebSocket.Event.closed(1006, "")))
     Task.await(second, 2000)
     # A server may answer only with the compression it was offered.
-    unasked = Task.async(fn ->
-      raw_server_with(listener, "Sec-WebSocket-Extensions: permessage-deflate\r\n", "")
-    end)
-    assert(refusal(WebSocket.connect(address, 2000)) == "the server chose an extension that was not offered: permessage-deflate")
+    unasked =
+      Task.async(fn ->
+        raw_server_with(listener, "Sec-WebSocket-Extensions: permessage-deflate\r\n", "")
+      end)
+
+    assert(
+      refusal(WebSocket.connect(address, 2000)) ==
+        "the server chose an extension that was not offered: permessage-deflate"
+    )
+
     Task.await(unasked, 2000)
-    keeping = Task.async(fn ->
-      raw_server_with(listener, "Sec-WebSocket-Extensions: permessage-deflate\r\n", "")
-    end)
-    assert(refusal(WebSocket.connect(address, 2000, [compress: "true"])) == "the server chose an extension that was not offered: permessage-deflate")
+
+    keeping =
+      Task.async(fn ->
+        raw_server_with(listener, "Sec-WebSocket-Extensions: permessage-deflate\r\n", "")
+      end)
+
+    assert(
+      refusal(WebSocket.connect(address, 2000, compress: "true")) ==
+        "the server chose an extension that was not offered: permessage-deflate"
+    )
+
     Task.await(keeping, 2000)
     TCP.close(listener)
     assert(WebSocket.connect("ws://127.0.0.1", 500) |> is_error())
@@ -511,39 +671,62 @@ defmodule WebSocketTest do
       ok(WebSocket.Event.text(text)) ->
         WebSocket.send(ws, text)
         echo_all(ws)
+
       ok(WebSocket.Event.binary(data)) ->
         WebSocket.send_binary(ws, data)
         echo_all(ws)
-      _ -> 0
+
+      _ ->
+        0
     end
   end
 
   # A server that says whether its socket is compressed and then echoes.
   def echoing(options: list[tuple[atom, integer]]): http_server do
-    ok(server) = HTTP.serve("127.0.0.1:0", fn request ->
-      case WebSocket.upgrade(request, options) do
-        ok(ws) ->
-          WebSocket.send(ws, if WebSocket.compressed?(ws) do
-            "compressed"
-          else
-            "plain"
-          end)
-          echo_all(ws)
-          HTTP.text(200, "")
-        error(reason) -> HTTP.text(400, reason)
-      end
-    end)
+    ok(server) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        case WebSocket.upgrade(request, options) do
+          ok(ws) ->
+            WebSocket.send(
+              ws,
+              if WebSocket.compressed?(ws) do
+                "compressed"
+              else
+                "plain"
+              end
+            )
+
+            echo_all(ws)
+            HTTP.text(200, "")
+
+          error(reason) ->
+            HTTP.text(400, reason)
+        end
+      end)
+
     server
   end
 
   # The handshake by hand, offering compression as a browser does.
   def raw_offering(server: http_server): socket do
     ok(conn) = TCP.connect(HTTP.address(server), 1000)
-    TCP.send(conn, "GET /raw HTTP/1.1\r\nHost: test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n\r\n")
+
+    TCP.send(
+      conn,
+      "GET /raw HTTP/1.1\r\nHost: test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n\r\n"
+    )
+
     ok(status) = TCP.recv_line(conn, 1000)
     assert(status == "HTTP/1.1 101 Switching Protocols")
     headers = read_headers(conn, [])
-    assert(Enum.member?(headers, "Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover"))
+
+    assert(
+      Enum.member?(
+        headers,
+        "Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover"
+      )
+    )
+
     assert(server_frame(conn) == {"81", "compressed"})
     conn
   end
@@ -553,15 +736,17 @@ defmodule WebSocketTest do
   end
 
   test "compressed messages" do
-    server = echoing([compress: 1])
+    server = echoing(compress: 1)
     address = "ws://" <> HTTP.address(server)
-    ok(ws) = WebSocket.connect(address, 1000, [compress: "true"])
+    ok(ws) = WebSocket.connect(address, 1000, compress: "true")
     assert(WebSocket.compressed?(ws))
     assert(WebSocket.recv(ws, 1000) == ok(WebSocket.Event.text("compressed")))
+
     Enum.each([rows(), "short", "", String.duplicate("é", 300)], fn text ->
       assert(WebSocket.send(ws, text) == ok({}))
       assert(WebSocket.recv(ws, 1000) == ok(WebSocket.Event.text(text)))
     end)
+
     # Text that compresses, but not to under 126 bytes, where a frame's
     # length takes its longer forms: as a page's first message does.
     token = Base.encode16(Crypto.strong_rand_bytes(300))
@@ -583,24 +768,27 @@ defmodule WebSocketTest do
     assert(WebSocket.recv(plain, 1000) == ok(WebSocket.Event.text(rows())))
     WebSocket.close(plain)
     HTTP.stop(server)
-    off = echoing([compress: 0])
-    ok(declined) = WebSocket.connect("ws://" <> HTTP.address(off), 1000, [compress: "true"])
+    off = echoing(compress: 0)
+    ok(declined) = WebSocket.connect("ws://" <> HTTP.address(off), 1000, compress: "true")
     refute(WebSocket.compressed?(declined))
     assert(WebSocket.recv(declined, 1000) == ok(WebSocket.Event.text("plain")))
     WebSocket.close(declined)
     HTTP.stop(off)
-    ok(flagged) = HTTP.serve("127.0.0.1:0", fn request ->
-      ok(socket) = WebSocket.upgrade(request, [compress: true])
-      WebSocket.send(socket, inspect(WebSocket.compressed?(socket)))
-      HTTP.text(200, "")
-    end)
-    ok(asked) = WebSocket.connect("ws://" <> HTTP.address(flagged), 1000, [compress: "true"])
+
+    ok(flagged) =
+      HTTP.serve("127.0.0.1:0", fn request ->
+        ok(socket) = WebSocket.upgrade(request, compress: true)
+        WebSocket.send(socket, inspect(WebSocket.compressed?(socket)))
+        HTTP.text(200, "")
+      end)
+
+    ok(asked) = WebSocket.connect("ws://" <> HTTP.address(flagged), 1000, compress: "true")
     assert(WebSocket.recv(asked, 1000) == ok(WebSocket.Event.text("true")))
     HTTP.stop(flagged)
   end
 
   test "compressed frames as they are sent" do
-    server = echoing([compress: 1])
+    server = echoing(compress: 1)
     conn = raw_offering(server)
     # A message may go uncompressed on a compressed socket, and a short one
     # does.
@@ -622,11 +810,16 @@ defmodule WebSocketTest do
     assert(server_frame(conn) == {"C1", squeezed})
     # What cannot be inflated ends the socket with 1007.
     TCP.send(conn, masked("C1", Base.decode16!("FFFFFFFF")))
-    assert(server_frame(conn) == {"88", Base.decode16!("03EF") <> "a compressed message could not be read"})
+
+    assert(
+      server_frame(conn) ==
+        {"88", Base.decode16!("03EF") <> "a compressed message could not be read"}
+    )
+
     TCP.close(conn)
     HTTP.stop(server)
     # The limit of a message is on what it inflates to.
-    small = echoing([max_message_bytes: 100, compress: 1])
+    small = echoing(max_message_bytes: 100, compress: 1)
     bomb = raw_offering(small)
     TCP.send(bomb, masked("C1", packed))
     assert(server_frame(bomb) == {"88", Base.decode16!("03F1") <> "message too large"})
@@ -637,7 +830,12 @@ defmodule WebSocketTest do
     unasked = raw(plain)
     assert(server_frame(unasked) == {"81", "plain"})
     TCP.send(unasked, masked("C1", packed))
-    assert(server_frame(unasked) == {"88", Base.decode16!("03EA") <> "protocol error: reserved bits are set"})
+
+    assert(
+      server_frame(unasked) ==
+        {"88", Base.decode16!("03EA") <> "protocol error: reserved bits are set"}
+    )
+
     TCP.close(unasked)
     HTTP.stop(plain)
   end

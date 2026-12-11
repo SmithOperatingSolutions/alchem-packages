@@ -3,7 +3,7 @@ defmodule Version do
   Semantic versions: parsing, comparing, and matching against requirements
   such as ">= 1.2.0" and "~> 1.4".
   """
-  require "alchem" "v0.7.2"
+  require "alchem" "v0.7.8"
 
   @typedoc """
   A semantic version, with its pre-release identifiers and build metadata.
@@ -50,19 +50,30 @@ defmodule Version do
   """
   def parse(text: string): result[Version, string] do
     case parts(text) do
-      none -> error(invalid("version", text))
+      none ->
+        error(invalid("version", text))
+
       some(found) ->
-        pre = if found.pre == "" do
-          []
-        else
-          String.split(found.pre, ".")
-        end
+        pre =
+          if found.pre == "" do
+            []
+          else
+            String.split(found.pre, ".")
+          end
+
         {_, build, built} = cut(text, "+")
-        ok(%Version{major: found.major, minor: found.minor, patch: found.patch, pre: pre, build: if built do
-          some(build)
-        else
-          none
-        end})
+
+        ok(%Version{
+          major: found.major,
+          minor: found.minor,
+          patch: found.patch,
+          pre: pre,
+          build: if built do
+            some(build)
+          else
+            none
+          end
+        })
     end
   end
 
@@ -87,12 +98,17 @@ defmodule Version do
       "2.0.1-beta.2"
   """
   def to_string(version: Version): string do
-    numbers = Integer.to_string(version.major) <> "." <> Integer.to_string(version.minor) <> "." <> Integer.to_string(version.patch)
-    released = if version.pre == [] do
-      numbers
-    else
-      numbers <> "-" <> Enum.join(version.pre, ".")
-    end
+    numbers =
+      Integer.to_string(version.major) <>
+        "." <> Integer.to_string(version.minor) <> "." <> Integer.to_string(version.patch)
+
+    released =
+      if version.pre == [] do
+        numbers
+      else
+        numbers <> "-" <> Enum.join(version.pre, ".")
+      end
+
     case version.build do
       some(build) -> released <> "+" <> build
       none -> released
@@ -148,6 +164,7 @@ defmodule Version do
   """
   def compare(a: string, b: string): atom do
     order = order(known(a), known(b))
+
     cond do
       order < 0 -> :lt
       order > 0 -> :gt
@@ -190,6 +207,7 @@ defmodule Version do
           some(answer) -> answer
           none -> raise(invalid("requirement", requirement))
         end
+
       none ->
         # A requirement that is wrong too is what is reported.
         parse_requirement!(requirement)
@@ -210,16 +228,21 @@ defmodule Version do
   end
 
   def match?(version: string, requirement: string, options: list[tuple[atom, boolean]]): boolean do
-    strict = Enum.reduce(options, false, fn option, strict ->
-      if elem(option, 0) != :allow_pre do
-        raise("Version.match? takes allow_pre:")
+    strict =
+      Enum.reduce(options, false, fn option, strict ->
+        if elem(option, 0) != :allow_pre do
+          raise("Version.match? takes allow_pre:")
+        end
+
+        strict or not elem(option, 1)
+      end)
+
+    held =
+      case parts(version) do
+        some(found) -> strict and found.pre != "" and not String.contains?(requirement, "-")
+        none -> false
       end
-      strict or not elem(option, 1)
-    end)
-    held = case parts(version) do
-      some(found) -> strict and found.pre != "" and not String.contains?(requirement, "-")
-      none -> false
-    end
+
     if held do
       parse_requirement!(requirement)
       false
@@ -250,7 +273,9 @@ defmodule Version do
         else
           none
         end
-      error(_) -> none
+
+      error(_) ->
+        none
     end
   end
 
@@ -259,6 +284,7 @@ defmodule Version do
     {versioned, _, _} = cut(text, "+")
     {core, pre, dashed} = cut(versioned, "-")
     numbers = Enum.map(String.split(core, "."), fn field -> number(field) end)
+
     case numbers do
       [some(major), some(minor), some(patch)] ->
         if dashed and pre == "" do
@@ -266,7 +292,9 @@ defmodule Version do
         else
           some(%Parts{major: major, minor: minor, patch: patch, pre: pre})
         end
-      _ -> none
+
+      _ ->
+        none
     end
   end
 
@@ -302,21 +330,35 @@ defmodule Version do
 
   defp identifiers(a: list[string], b: list[string]): integer do
     case {a, b} do
-      {[], []} -> 1
-      {[], _} -> -1
-      {_, []} -> 1
+      {[], []} ->
+        1
+
+      {[], _} ->
+        -1
+
+      {_, []} ->
+        1
+
       {[x | more], [y | others]} ->
-        order = case {Integer.parse(x), Integer.parse(y)} do
-          {ok(m), ok(n)} -> sign(m, n)
-          {ok(_), _} -> -1
-          {_, ok(_)} -> 1
-          _ ->
-            cond do
-              x < y -> -1
-              x > y -> 1
-              true -> 0
-            end
-        end
+        order =
+          case {Integer.parse(x), Integer.parse(y)} do
+            {ok(m), ok(n)} ->
+              sign(m, n)
+
+            {ok(_), _} ->
+              -1
+
+            {_, ok(_)} ->
+              1
+
+            _ ->
+              cond do
+                x < y -> -1
+                x > y -> 1
+                true -> 0
+              end
+          end
+
         if order != 0 do
           order
         else
@@ -342,17 +384,21 @@ defmodule Version do
           some(held) -> some(any or (all and held))
           none -> none
         end
+
       [operator, target, "and", next | rest] ->
         case clause(version, operator, target) do
           some(held) -> clauses(version, [next | rest], any, all and held)
           none -> none
         end
+
       [operator, target, "or", next | rest] ->
         case clause(version, operator, target) do
           some(held) -> clauses(version, [next | rest], any or (all and held), true)
           none -> none
         end
-      _ -> none
+
+      _ ->
+        none
     end
   end
 
@@ -362,9 +408,12 @@ defmodule Version do
       approximately(version, target)
     else
       case parts(target) do
-        none -> none
+        none ->
+          none
+
         some(wanted) ->
           order = order(version, wanted)
+
           case operator do
             "==" -> some(order == 0)
             "!=" -> some(order != 0)
@@ -381,21 +430,29 @@ defmodule Version do
   # ~> 2.1 allows 2.x from 2.1 up; ~> 2.1.3 allows 2.1.x from 2.1.3 up.
   defp approximately(version: Parts, target: string): option[boolean] do
     {numbers, _, _} = cut(target, "-")
-    bounds = case String.split(numbers, ".") do
-      [major, _] ->
-        case Integer.parse(major) do
-          ok(n) -> some({target <> ".0", Integer.to_string(n + 1) <> ".0.0"})
-          error(_) -> none
-        end
-      [major, minor, _] ->
-        case Integer.parse(minor) do
-          ok(n) -> some({target, major <> "." <> Integer.to_string(n + 1) <> ".0"})
-          error(_) -> none
-        end
-      _ -> none
-    end
+
+    bounds =
+      case String.split(numbers, ".") do
+        [major, _] ->
+          case Integer.parse(major) do
+            ok(n) -> some({target <> ".0", Integer.to_string(n + 1) <> ".0.0"})
+            error(_) -> none
+          end
+
+        [major, minor, _] ->
+          case Integer.parse(minor) do
+            ok(n) -> some({target, major <> "." <> Integer.to_string(n + 1) <> ".0"})
+            error(_) -> none
+          end
+
+        _ ->
+          none
+      end
+
     case bounds do
-      none -> none
+      none ->
+        none
+
       some({lower, upper}) ->
         case {parts(lower), parts(upper)} do
           {some(from), some(to)} -> some(order(version, from) >= 0 and order(version, to) < 0)

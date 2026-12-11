@@ -3,7 +3,11 @@ defmodule VersionTest do
   doctest Version
 
   test "parsing and writing back" do
-    assert(Version.parse("1.0.0-rc.1+build5") == ok(%Version{major: 1, minor: 0, patch: 0, pre: ["rc", "1"], build: some("build5")}))
+    assert(
+      Version.parse("1.0.0-rc.1+build5") ==
+        ok(%Version{major: 1, minor: 0, patch: 0, pre: ["rc", "1"], build: some("build5")})
+    )
+
     v = Version.parse!("2.3.1")
     assert({v.major, v.minor, v.patch, v.pre, v.build} == {2, 3, 1, [], none})
     assert(Version.to_string(v) == "2.3.1")
@@ -50,12 +54,18 @@ defmodule VersionTest do
   end
 
   test "pre-releases and allow_pre" do
-    assert(Version.match?("2.1.0-rc.1", "~> 2.0", [allow_pre: false]) == false)
-    assert(Version.match?("2.1.0-rc.1", "~> 2.0", [allow_pre: true]))
-    assert(Version.match?("2.1.0-rc.1", "~> 2.1.0-rc.0", [allow_pre: false]))
-    assert(Version.match?("2.1.0", "~> 2.0", [allow_pre: false]))
-    assert_raise("Version.match? takes allow_pre:", fn -> Version.match?("2.1.0", "~> 2.0", [strict: true]) end)
-    assert_raise("invalid requirement", fn -> Version.match?("2.1.0-rc.1", "bogus", [allow_pre: false]) end)
+    assert(Version.match?("2.1.0-rc.1", "~> 2.0", allow_pre: false) == false)
+    assert(Version.match?("2.1.0-rc.1", "~> 2.0", allow_pre: true))
+    assert(Version.match?("2.1.0-rc.1", "~> 2.1.0-rc.0", allow_pre: false))
+    assert(Version.match?("2.1.0", "~> 2.0", allow_pre: false))
+
+    assert_raise("Version.match? takes allow_pre:", fn ->
+      Version.match?("2.1.0", "~> 2.0", strict: true)
+    end)
+
+    assert_raise("invalid requirement", fn ->
+      Version.match?("2.1.0-rc.1", "bogus", allow_pre: false)
+    end)
   end
 
   test "requirements that are not" do

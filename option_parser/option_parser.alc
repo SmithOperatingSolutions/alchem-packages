@@ -4,7 +4,7 @@ defmodule OptionParser do
   System.argv(): --name value, --name=value, --flag, --no-flag and short
   aliases such as -v.
   """
-  require "alchem" "v0.7.2"
+  require "alchem" "v0.7.8"
 
   # How arguments are read: the type of each switch, the long name of each
   # short one, whether a switch that is not listed is invalid, and whether
@@ -76,13 +76,31 @@ defmodule OptionParser do
   def parse(arguments: list[string], switches: map[string, string], aliases: map[string, string]): tuple[map[string, string], list[string], list[tuple[string, string]]] do
     Enum.each(switches, fn entry ->
       if not Enum.member?(["boolean", "string", "integer", "float", "count"], elem(entry, 1)) do
-        raise("the type of switch " <> inspect(elem(entry, 0)) <> " is boolean, string, integer, float or count, not " <> inspect(elem(entry, 1)))
+        raise(
+          "the type of switch " <>
+            inspect(elem(entry, 0)) <>
+            " is boolean, string, integer, float or count, not " <>
+            inspect(elem(entry, 1))
+        )
       end
     end)
-    read = scan(%Rules{types: switches, aliases: aliases, strict: true, head: false}, arguments, %Read{found: [], rest: [], invalid: []})
+
+    read =
+      scan(%Rules{types: switches, aliases: aliases, strict: true, head: false}, arguments, %Read{
+        found: [],
+        rest: [],
+        invalid: []
+      })
+
     empty: map[string, string] = %{}
-    values = Enum.reduce(Enum.reverse(read.found), empty, fn found, values -> Map.put(values, found.name, found.value) end)
-    {values, Enum.reverse(read.rest), Enum.map(Enum.reverse(read.invalid), fn invalid -> {invalid.written, invalid.value} end)}
+
+    values =
+      Enum.reduce(Enum.reverse(read.found), empty, fn found, values ->
+        Map.put(values, found.name, found.value)
+      end)
+
+    {values, Enum.reverse(read.rest),
+     Enum.map(Enum.reverse(read.invalid), fn invalid -> {invalid.written, invalid.value} end)}
   end
 
   @doc """
@@ -107,6 +125,7 @@ defmodule OptionParser do
   def to_argv(options: list[tuple[atom, string]]): list[string] do
     Enum.flat_map(options, fn option ->
       name = String.replace(Atom.to_string(elem(option, 0)), "_", "-")
+
       case elem(option, 1) do
         "true" -> ["--" <> name]
         "false" -> ["--no-" <> name]
@@ -130,74 +149,117 @@ defmodule OptionParser do
   # quote it is inside, and started whether there is an argument at all.
   defp pieces(line: string, at: integer, current: string, quote: string, started: boolean, out: list[string]): list[string] do
     if at >= byte_size(line) do
-      Enum.reverse(if started do
-        [current | out]
-      else
-        out
-      end)
+      Enum.reverse(
+        if started do
+          [current | out]
+        else
+          out
+        end
+      )
     else
       ch = binary_part(line, at, 1)
+
       cond do
         ch == "\\" and at + 1 < byte_size(line) and quote != "'" ->
           pieces(line, at + 2, current <> binary_part(line, at + 1, 1), quote, true, out)
-        quote != "" and ch == quote -> pieces(line, at + 1, current, "", started, out)
-        quote == "" and (ch == "\"" or ch == "'") -> pieces(line, at + 1, current, ch, true, out)
+
+        quote != "" and ch == quote ->
+          pieces(line, at + 1, current, "", started, out)
+
+        quote == "" and (ch == "\"" or ch == "'") ->
+          pieces(line, at + 1, current, ch, true, out)
+
         quote == "" and (ch == " " or ch == "\t" or ch == "\n") ->
           if started do
             pieces(line, at + 1, "", "", false, [current | out])
           else
             pieces(line, at + 1, current, quote, started, out)
           end
-        true -> pieces(line, at + 1, current <> ch, quote, true, out)
+
+        true ->
+          pieces(line, at + 1, current <> ch, quote, true, out)
       end
     end
   end
 
   defp keyword(arguments: list[string], options: list[tuple[atom, list[tuple[atom, atom]]]], head: boolean): tuple[list[tuple[atom, string]], list[string], list[tuple[string, option[string]]]] do
-    rules = Enum.reduce(options, {%Rules{types: %{}, aliases: %{}, strict: false, head: head}, false}, fn option, state ->
-      {rules, given} = state
-      {name, entries} = option
-      cond do
-        name == :strict or name == :switches ->
-          if given do
-            raise("OptionParser.parse takes strict: or switches:, not both")
+    rules =
+      Enum.reduce(
+        options,
+        {%Rules{types: %{}, aliases: %{}, strict: false, head: head}, false},
+        fn option, state ->
+          {rules, given} = state
+          {name, entries} = option
+
+          cond do
+            name == :strict or name == :switches ->
+              if given do
+                raise("OptionParser.parse takes strict: or switches:, not both")
+              end
+
+              types =
+                Enum.reduce(
+                  entries,
+                  rules.types,
+                  fn entry, types ->
+                    kind = Atom.to_string(elem(entry, 1))
+
+                    if not Enum.member?(["boolean", "string", "integer", "float", "count", "keep"], kind) do
+                      raise(
+                        "the type of :" <>
+                          Atom.to_string(elem(entry, 0)) <>
+                          " is :boolean, :string, :integer, :float, :count or :keep"
+                      )
+                    end
+
+                    Map.put(types, Atom.to_string(elem(entry, 0)), kind)
+                  end
+                )
+
+              {%Rules{rules | types: types, strict: name == :strict}, true}
+
+            name == :aliases ->
+              aliases =
+                Enum.reduce(entries, rules.aliases, fn entry, aliases ->
+                  Map.put(aliases, Atom.to_string(elem(entry, 0)), Atom.to_string(elem(entry, 1)))
+                end)
+
+              {%Rules{rules | aliases: aliases}, given}
+
+            true ->
+              raise("OptionParser.parse takes strict:, switches: and aliases:")
           end
-          types = Enum.reduce(entries, rules.types, fn entry, types ->
-            kind = Atom.to_string(elem(entry, 1))
-            if not Enum.member?(["boolean", "string", "integer", "float", "count", "keep"], kind) do
-              raise("the type of :" <> Atom.to_string(elem(entry, 0)) <> " is :boolean, :string, :integer, :float, :count or :keep")
-            end
-            Map.put(types, Atom.to_string(elem(entry, 0)), kind)
-          end)
-          {%Rules{rules | types: types, strict: name == :strict}, true}
-        name == :aliases ->
-          aliases = Enum.reduce(entries, rules.aliases, fn entry, aliases ->
-            Map.put(aliases, Atom.to_string(elem(entry, 0)), Atom.to_string(elem(entry, 1)))
-          end)
-          {%Rules{rules | aliases: aliases}, given}
-        true -> raise("OptionParser.parse takes strict:, switches: and aliases:")
-      end
-    end)
+        end
+      )
+
     {settled, _} = rules
     read = scan(settled, arguments, %Read{found: [], rest: [], invalid: []})
     # A switch given again replaces what it had, unless it keeps them all.
     nothing: list[tuple[string, string]] = []
-    parsed = Enum.reduce(Enum.reverse(read.found), nothing, fn found, parsed ->
-      kept = if Map.get(settled.types, found.name, "") == "keep" do
-        parsed
-      else
-        Enum.reject(parsed, fn earlier -> elem(earlier, 0) == found.name end)
-      end
-      kept ++ [{found.name, found.value}]
-    end)
-    invalid = Enum.map(Enum.reverse(read.invalid), fn invalid ->
-      {invalid.written, if invalid.valued do
-        some(invalid.value)
-      else
-        none
-      end}
-    end)
-    {Enum.map(parsed, fn entry -> {String.to_atom(elem(entry, 0)), elem(entry, 1)} end), Enum.reverse(read.rest), invalid}
+
+    parsed =
+      Enum.reduce(Enum.reverse(read.found), nothing, fn found, parsed ->
+        kept =
+          if Map.get(settled.types, found.name, "") == "keep" do
+            parsed
+          else
+            Enum.reject(parsed, fn earlier -> elem(earlier, 0) == found.name end)
+          end
+
+        kept ++ [{found.name, found.value}]
+      end)
+
+    invalid =
+      Enum.map(Enum.reverse(read.invalid), fn invalid ->
+        {invalid.written, if invalid.valued do
+          some(invalid.value)
+        else
+          none
+        end}
+      end)
+
+    {Enum.map(parsed, fn entry -> {String.to_atom(elem(entry, 0)), elem(entry, 1)} end),
+     Enum.reverse(read.rest), invalid}
   end
 
   # Splits text at the first separator: what is before it, what is after,
@@ -220,8 +282,12 @@ defmodule OptionParser do
   # Reads the arguments in turn. What is read is kept newest first.
   defp scan(rules: Rules, arguments: list[string], read: Read): Read do
     case arguments do
-      [] -> read
-      ["--" | rest] -> %Read{read | rest: Enum.reverse(rest) ++ read.rest}
+      [] ->
+        read
+
+      ["--" | rest] ->
+        %Read{read | rest: Enum.reverse(rest) ++ read.rest}
+
       [argument | rest] ->
         if not String.starts_with?(argument, "-") or argument == "-" do
           if rules.head do
@@ -239,35 +305,60 @@ defmodule OptionParser do
   defp switch(rules: Rules, argument: string, rest: list[string], read: Read): Read do
     {written, attached, valued} = cut(argument, "=")
     plain = String.replace(String.trim_leading(written, "-"), "-", "_")
-    long = if String.starts_with?(written, "--") do
-      some(plain)
-    else
-      Map.get(rules.aliases, plain)
-    end
+
+    long =
+      if String.starts_with?(written, "--") do
+        some(plain)
+      else
+        Map.get(rules.aliases, plain)
+      end
+
     case long do
-      none -> scan(rules, rest, bad(read, written, attached, valued))
+      none ->
+        scan(rules, rest, bad(read, written, attached, valued))
+
       some(name) ->
-        positive = if String.starts_with?(name, "no_") do
-          binary_part(name, 3, byte_size(name) - 3)
-        else
-          ""
-        end
-        follows = case rest do
-          [next | _] -> not String.starts_with?(next, "-")
-          [] -> false
-        end
+        positive =
+          if String.starts_with?(name, "no_") do
+            binary_part(name, 3, byte_size(name) - 3)
+          else
+            ""
+          end
+
+        follows =
+          case rest do
+            [next | _] -> not String.starts_with?(next, "-")
+            [] -> false
+          end
+
         cond do
           Map.has_key?(rules.types, name) ->
-            typed(rules, name, Map.get(rules.types, name, ""), false, written, attached, valued, rest, read)
+            typed(
+              rules,
+              name,
+              Map.get(rules.types, name, ""),
+              false,
+              written,
+              attached,
+              valued,
+              rest,
+              read
+            )
+
           positive != "" and Map.get(rules.types, positive, "") == "boolean" ->
             typed(rules, positive, "boolean", true, written, attached, valued, rest, read)
-          rules.strict -> scan(rules, rest, bad(read, written, attached, valued))
+
+          rules.strict ->
+            scan(rules, rest, bad(read, written, attached, valued))
+
           # Without strict, a switch that is not listed takes the next
           # argument as its value when that is not a switch, and is true
           # otherwise.
           valued or follows ->
             typed(rules, name, "string", false, written, attached, valued, rest, read)
-          true -> typed(rules, name, "boolean", false, written, attached, valued, rest, read)
+
+          true ->
+            typed(rules, name, "boolean", false, written, attached, valued, rest, read)
         end
     end
   end
@@ -276,20 +367,34 @@ defmodule OptionParser do
     cond do
       kind == "boolean" and valued and attached != "true" and attached != "false" ->
         scan(rules, rest, bad(read, written, attached, true))
-      kind == "boolean" and valued -> scan(rules, rest, set(read, name, attached))
-      kind == "boolean" and negated -> scan(rules, rest, set(read, name, "false"))
-      kind == "boolean" -> scan(rules, rest, set(read, name, "true"))
+
+      kind == "boolean" and valued ->
+        scan(rules, rest, set(read, name, attached))
+
+      kind == "boolean" and negated ->
+        scan(rules, rest, set(read, name, "false"))
+
+      kind == "boolean" ->
+        scan(rules, rest, set(read, name, "true"))
+
       kind == "count" ->
-        seen = case Enum.find(read.found, fn found -> found.name == name end) do
-          some(found) ->
-            case Integer.parse(found.value) do
-              ok(n) -> n
-              error(_) -> 0
-            end
-          none -> 0
-        end
+        seen =
+          case Enum.find(read.found, fn found -> found.name == name end) do
+            some(found) ->
+              case Integer.parse(found.value) do
+                ok(n) -> n
+                error(_) -> 0
+              end
+
+            none ->
+              0
+          end
+
         scan(rules, rest, set(read, name, Integer.to_string(seen + 1)))
-      valued -> valued(rules, name, kind, written, attached, rest, read)
+
+      valued ->
+        valued(rules, name, kind, written, attached, rest, read)
+
       true ->
         # The value is the next argument.
         case rest do
@@ -300,11 +405,13 @@ defmodule OptionParser do
   end
 
   defp valued(rules: Rules, name: string, kind: string, written: string, value: string, rest: list[string], read: Read): Read do
-    fits = case kind do
-      "integer" -> is_integer_text(value)
-      "float" -> is_float_text(value)
-      _ -> true
-    end
+    fits =
+      case kind do
+        "integer" -> is_integer_text(value)
+        "float" -> is_float_text(value)
+        _ -> true
+      end
+
     if fits do
       scan(rules, rest, set(read, name, value))
     else
