@@ -13,7 +13,7 @@ defmodule Deflate do
       alx> Deflate.decompress(packed) == ok(text)
       true
   """
-  require "alchem" "v0.7.2"
+  require "alchem" "v0.7.8"
 
   # What bounds decompressed data unless a limit is given.
   @default_limit 16777216
@@ -210,10 +210,12 @@ defmodule Deflate do
   defp packed(data: string, last: boolean): string do
     codec = codec()
     matched = block(codec, matches(data), last)
+
     if byte_size(matched) < byte_size(data) do
       matched
     else
       literal = block(codec, literals(data, byte_size(data) - 1, []), last)
+
       if byte_size(literal) < byte_size(matched) do
         literal
       else
@@ -224,7 +226,14 @@ defmodule Deflate do
 
   defp codec(): Codec do
     length_base = indexed(@span_base)
-    %Codec{length_code: Map.new(Enum.map(3..258, fn span -> {span, code_of(length_base, 28, span)} end)), length_base: length_base, length_extra: indexed(@span_extra), distance_base: indexed(@distance_base), distance_extra: indexed(@distance_extra)}
+
+    %Codec{
+      length_code: Map.new(Enum.map(3..258, fn span -> {span, code_of(length_base, 28, span)} end)),
+      length_base: length_base,
+      length_extra: indexed(@span_extra),
+      distance_base: indexed(@distance_base),
+      distance_extra: indexed(@distance_extra)
+    }
   end
 
   # ---- Compressing
@@ -236,6 +245,7 @@ defmodule Deflate do
 
   defp scan(data: string, place: integer, seen: map[integer, integer], found: list[tuple[integer, integer]]): list[tuple[integer, integer]] do
     size = byte_size(data)
+
     if place >= size do
       found
     else
@@ -244,11 +254,14 @@ defmodule Deflate do
       else
         key = Binary.decode(data, place, 2, :big) * 256 + Binary.at(data, place + 2)
         before = Map.get(seen, key, -1)
-        span = if before >= 0 and place - before <= @window do
-          3 + same(data, before + 3, place + 3, min(@longest, size - place) - 3)
-        else
-          0
-        end
+
+        span =
+          if before >= 0 and place - before <= @window do
+            3 + same(data, before + 3, place + 3, min(@longest, size - place) - 3)
+          else
+            0
+          end
+
         if span >= 3 do
           remembered = remember(data, seen, place, min(place + span, size - 2))
           scan(data, place + span, remembered, [{span, place - before} | found])
@@ -279,13 +292,18 @@ defmodule Deflate do
 
   defp same_from(data: string, a: integer, b: integer, count: integer, most: integer): integer do
     cond do
-      count >= most -> count
+      count >= most ->
+        count
+
       # Eight bytes at a time while they agree, then one at a time.
       count + 8 <= most and binary_part(data, a + count, 8) == binary_part(data, b + count, 8) ->
         same_from(data, a, b, count + 8, most)
+
       binary_part(data, a + count, 1) == binary_part(data, b + count, 1) ->
         same_from(data, a, b, count + 1, most)
-      true -> count
+
+      true ->
+        count
     end
   end
 
@@ -294,7 +312,16 @@ defmodule Deflate do
     if place >= stop do
       seen
     else
-      remember(data, Map.put(seen, Binary.decode(data, place, 2, :big) * 256 + Binary.at(data, place + 2), place), place + 1, stop)
+      remember(
+        data,
+        Map.put(
+          seen,
+          Binary.decode(data, place, 2, :big) * 256 + Binary.at(data, place + 2),
+          place
+        ),
+        place + 1,
+        stop
+      )
     end
   end
 
@@ -303,14 +330,19 @@ defmodule Deflate do
   # a flush.
   defp block(codec: Codec, tokens: list[tuple[integer, integer]], last: boolean): string do
     counted: tuple[map[integer, integer], map[integer, integer]] = {%{256 => 1}, %{}}
-    {literals, distances} = Enum.reduce(tokens, counted, fn {span, value}, {lits, dists} ->
-      if span == 0 do
-        {Map.update(lits, value, 1, fn n -> n + 1 end), dists}
-      else
-        symbol = 257 + Map.get(codec.length_code, span, 0)
-        {Map.update(lits, symbol, 1, fn n -> n + 1 end), Map.update(dists, distance_code(codec, value), 1, fn n -> n + 1 end)}
-      end
-    end)
+
+    {literals, distances} =
+      Enum.reduce(tokens, counted, fn {span, value}, {lits, dists} ->
+        if span == 0 do
+          {Map.update(lits, value, 1, fn n -> n + 1 end), dists}
+        else
+          symbol = 257 + Map.get(codec.length_code, span, 0)
+
+          {Map.update(lits, symbol, 1, fn n -> n + 1 end),
+           Map.update(dists, distance_code(codec, value), 1, fn n -> n + 1 end)}
+        end
+      end)
+
     # Two codes at least of each kind, so that every decoder takes them.
     literal_lengths = lengths(enough(literals), 15)
     distance_lengths = lengths(enough(distances), 15)
@@ -318,44 +350,99 @@ defmodule Deflate do
     distance_codes = codes(distance_lengths)
     count_literals = max(257, last_used(literal_lengths, 285) + 1)
     count_distances = max(1, last_used(distance_lengths, 29) + 1)
-    all = Enum.map(0..count_literals - 1, fn s -> Map.get(literal_lengths, s, 0) end) ++ Enum.map(0..count_distances - 1, fn s -> Map.get(distance_lengths, s, 0) end)
+
+    all =
+      Enum.map(0..count_literals - 1, fn s -> Map.get(literal_lengths, s, 0) end) ++
+        Enum.map(0..count_distances - 1, fn s -> Map.get(distance_lengths, s, 0) end)
+
     runs = run_lengths(all, [])
-    run_counts = Enum.reduce(runs, counts(), fn {symbol, _, _}, counts ->
-      Map.update(counts, symbol, 1, fn n -> n + 1 end)
-    end)
+
+    run_counts =
+      Enum.reduce(runs, counts(), fn {symbol, _, _}, counts ->
+        Map.update(counts, symbol, 1, fn n -> n + 1 end)
+      end)
+
     run_lengths_of = lengths(enough(run_counts), 7)
     run_codes = codes(run_lengths_of)
-    count_runs = max(4, Enum.reduce(Enum.with_index(@order), 0, fn {symbol, index}, needed ->
-      if Map.get(run_lengths_of, symbol, 0) > 0 do
-        index + 1
-      else
-        needed
-      end
-    end))
+
+    count_runs =
+      max(
+        4,
+        Enum.reduce(Enum.with_index(@order), 0, fn {symbol, index}, needed ->
+          if Map.get(run_lengths_of, symbol, 0) > 0 do
+            index + 1
+          else
+            needed
+          end
+        end)
+      )
+
     # The last block or not (1 or 0), with codes of its own (2).
-    first = if last do
-      5
-    else
-      4
-    end
-    sizes = put(codec, put(codec, put(codec, put(codec, %Writer{out: [], pending: 0, count: 0}, first, 3), count_literals - 257, 5), count_distances - 1, 5), count_runs - 4, 4)
-    told = Enum.reduce(Enum.take(@order, count_runs), sizes, fn symbol, w -> put(codec, w, Map.get(run_lengths_of, symbol, 0), 3) end)
-    head = Enum.reduce(runs, told, fn {symbol, extra, bits}, w ->
-      put(codec, code(codec, w, run_codes, run_lengths_of, symbol), extra, bits)
-    end)
-    body = Enum.reduce(tokens, head, fn {span, value}, w ->
-      if span == 0 do
-        code(codec, w, literal_codes, literal_lengths, value)
+    first =
+      if last do
+        5
       else
-        index = Map.get(codec.length_code, span, 0)
-        w1 = code(codec, w, literal_codes, literal_lengths, 257 + index)
-        w2 = put(codec, w1, span - Map.get(codec.length_base, index, 0), Map.get(codec.length_extra, index, 0))
-        distance = distance_code(codec, value)
-        w3 = code(codec, w2, distance_codes, distance_lengths, distance)
-        put(codec, w3, value - Map.get(codec.distance_base, distance, 0), Map.get(codec.distance_extra, distance, 0))
+        4
       end
-    end)
+
+    sizes =
+      put(
+        codec,
+        put(
+          codec,
+          put(
+            codec,
+            put(codec, %Writer{out: [], pending: 0, count: 0}, first, 3),
+            count_literals - 257,
+            5
+          ),
+          count_distances - 1,
+          5
+        ),
+        count_runs - 4,
+        4
+      )
+
+    told =
+      Enum.reduce(Enum.take(@order, count_runs), sizes, fn symbol, w ->
+        put(codec, w, Map.get(run_lengths_of, symbol, 0), 3)
+      end)
+
+    head =
+      Enum.reduce(runs, told, fn {symbol, extra, bits}, w ->
+        put(codec, code(codec, w, run_codes, run_lengths_of, symbol), extra, bits)
+      end)
+
+    body =
+      Enum.reduce(tokens, head, fn {span, value}, w ->
+        if span == 0 do
+          code(codec, w, literal_codes, literal_lengths, value)
+        else
+          index = Map.get(codec.length_code, span, 0)
+          w1 = code(codec, w, literal_codes, literal_lengths, 257 + index)
+
+          w2 =
+            put(
+              codec,
+              w1,
+              span - Map.get(codec.length_base, index, 0),
+              Map.get(codec.length_extra, index, 0)
+            )
+
+          distance = distance_code(codec, value)
+          w3 = code(codec, w2, distance_codes, distance_lengths, distance)
+
+          put(
+            codec,
+            w3,
+            value - Map.get(codec.distance_base, distance, 0),
+            Map.get(codec.distance_extra, distance, 0)
+          )
+        end
+      end)
+
     ended = code(codec, body, literal_codes, literal_lengths, 256)
+
     if last do
       flush(ended)
     else
@@ -370,20 +457,27 @@ defmodule Deflate do
   # and 11 to 138 zeros.
   defp run_lengths(lengths: list[integer], runs: list[tuple[integer, integer, integer]]): list[tuple[integer, integer, integer]] do
     case lengths do
-      [] -> Enum.reverse(runs)
+      [] ->
+        Enum.reverse(runs)
+
       [first | _] ->
         count = run(lengths, first, 0)
+
         cond do
           first == 0 and count >= 11 ->
             n = min(count, 138)
             run_lengths(Enum.drop(lengths, n), [{18, n - 11, 7} | runs])
+
           first == 0 and count >= 3 ->
             n = min(count, 10)
             run_lengths(Enum.drop(lengths, n), [{17, n - 3, 3} | runs])
+
           first != 0 and count >= 4 ->
             n = min(count - 1, 6)
             run_lengths(Enum.drop(lengths, n + 1), [{16, n - 3, 2}, {first, 0, 0} | runs])
-          true -> run_lengths(Enum.drop(lengths, 1), [{first, 0, 0} | runs])
+
+          true ->
+            run_lengths(Enum.drop(lengths, 1), [{first, 0, 0} | runs])
         end
     end
   end
@@ -396,7 +490,9 @@ defmodule Deflate do
         else
           count
         end
-      [] -> count
+
+      [] ->
+        count
     end
   end
 
@@ -422,9 +518,16 @@ defmodule Deflate do
   # longer than most: when the code would be, the counts are halved until
   # it is not.
   defp lengths(counts: map[integer, integer], most: integer): map[integer, integer] do
-    made = huffman(Enum.map(Map.to_list(counts), fn {symbol, count} -> {count, [symbol]} end), %{})
+    made =
+      huffman(Enum.map(Map.to_list(counts), fn {symbol, count} -> {count, [symbol]} end), %{})
+
     if Enum.any?(Map.values(made), fn span -> span > most end) do
-      lengths(Map.new(Enum.map(Map.to_list(counts), fn {symbol, count} -> {symbol, max(1, div(count, 2))} end)), most)
+      lengths(
+        Map.new(
+          Enum.map(Map.to_list(counts), fn {symbol, count} -> {symbol, max(1, div(count, 2))} end)
+        ),
+        most
+      )
     else
       made
     end
@@ -434,17 +537,27 @@ defmodule Deflate do
   # codes of their symbols a bit longer.
   defp huffman(groups: list[tuple[integer, list[integer]]], depth: map[integer, integer]): map[integer, integer] do
     case Enum.sort(groups) do
-      [] -> depth
+      [] ->
+        depth
+
       [{_, [only]}] ->
         if map_size(depth) == 0 do
           Map.put(depth, only, 1)
         else
           depth
         end
-      [{_, _}] -> depth
+
+      [{_, _}] ->
+        depth
+
       [{a, first}, {b, second} | rest] ->
         joined = first ++ second
-        deeper = Enum.reduce(joined, depth, fn symbol, d -> Map.update(d, symbol, 1, fn n -> n + 1 end) end)
+
+        deeper =
+          Enum.reduce(joined, depth, fn symbol, d ->
+            Map.update(d, symbol, 1, fn n -> n + 1 end)
+          end)
+
         huffman([{a + b, joined} | rest], deeper)
     end
   end
@@ -452,25 +565,31 @@ defmodule Deflate do
   # The canonical codes of RFC 1951 for code lengths, each reversed so that
   # it can be written lowest bit first.
   defp codes(lengths: map[integer, integer]): map[integer, integer] do
-    counts = Enum.reduce(Map.values(lengths), counts(), fn span, c ->
-      if span > 0 do
-        Map.update(c, span, 1, fn n -> n + 1 end)
-      else
-        c
-      end
-    end)
-    {starts, _} = Enum.reduce(1..15, {counts(), 0}, fn bits, {s, code} ->
-      next = Bitwise.bsl(code + Map.get(counts, bits - 1, 0), 1)
-      {Map.put(s, bits, next), next}
-    end)
-    {made, _} = Enum.reduce(Map.to_list(lengths), {counts(), starts}, fn {symbol, span}, {m, s} ->
-      if span == 0 do
-        {m, s}
-      else
-        value = Map.get(s, span, 0)
-        {Map.put(m, symbol, reverse(value, span)), Map.put(s, span, value + 1)}
-      end
-    end)
+    counts =
+      Enum.reduce(Map.values(lengths), counts(), fn span, c ->
+        if span > 0 do
+          Map.update(c, span, 1, fn n -> n + 1 end)
+        else
+          c
+        end
+      end)
+
+    {starts, _} =
+      Enum.reduce(1..15, {counts(), 0}, fn bits, {s, code} ->
+        next = Bitwise.bsl(code + Map.get(counts, bits - 1, 0), 1)
+        {Map.put(s, bits, next), next}
+      end)
+
+    {made, _} =
+      Enum.reduce(Map.to_list(lengths), {counts(), starts}, fn {symbol, span}, {m, s} ->
+        if span == 0 do
+          {m, s}
+        else
+          value = Map.get(s, span, 0)
+          {Map.put(m, symbol, reverse(value, span)), Map.put(s, span, value + 1)}
+        end
+      end)
+
     made
   end
 
@@ -489,7 +608,10 @@ defmodule Deflate do
     if bits == 0 do
       w
     else
-      whole(codec, %Writer{w | pending: Bitwise.bor(w.pending, Bitwise.bsl(value, w.count)), count: w.count + bits})
+      whole(
+        codec,
+        %Writer{w | pending: Bitwise.bor(w.pending, Bitwise.bsl(value, w.count)), count: w.count + bits}
+      )
     end
   end
 
@@ -497,17 +619,23 @@ defmodule Deflate do
     if w.count < 8 do
       w
     else
-      whole(codec, %Writer{out: [Bitwise.band(w.pending, 255) | w.out], pending: Bitwise.bsr(w.pending, 8), count: w.count - 8})
+      whole(codec, %Writer{
+        out: [Bitwise.band(w.pending, 255) | w.out],
+        pending: Bitwise.bsr(w.pending, 8),
+        count: w.count - 8
+      })
     end
   end
 
   # What was written, the last bits padded to a byte.
   defp flush(w: Writer): string do
-    bytes = if w.count == 0 do
-      w.out
-    else
-      [w.pending | w.out]
-    end
+    bytes =
+      if w.count == 0 do
+        w.out
+      else
+        [w.pending | w.out]
+      end
+
     Binary.from_list(Enum.reverse(bytes))
   end
 
@@ -542,15 +670,26 @@ defmodule Deflate do
     else
       last = bits(data, place, 1)
       kind = bits(data, place + 1, 2)
-      read = cond do
-        kind == 0 -> stored(data, place + 3, out, limit)
-        kind == 1 ->
-          symbols(codec, data, place + 3, out, fixed_literals(), fixed_distances(), limit)
-        kind == 2 -> dynamic(codec, data, place + 3, out, limit)
-        true -> error("corrupt")
-      end
+
+      read =
+        cond do
+          kind == 0 ->
+            stored(data, place + 3, out, limit)
+
+          kind == 1 ->
+            symbols(codec, data, place + 3, out, fixed_literals(), fixed_distances(), limit)
+
+          kind == 2 ->
+            dynamic(codec, data, place + 3, out, limit)
+
+          true ->
+            error("corrupt")
+        end
+
       case read do
-        error(reason) -> error(reason)
+        error(reason) ->
+          error(reason)
+
         ok({next, grown}) ->
           # A flushed stream ends after a whole block with the data.
           if last == 1 or div(next + 7, 8) >= byte_size(data) do
@@ -564,11 +703,13 @@ defmodule Deflate do
 
   defp stored(data: string, place: integer, out: string, limit: integer): result[tuple[integer, string], string] do
     start = div(place + 7, 8)
+
     if start + 4 > byte_size(data) do
       error("corrupt")
     else
       size = Binary.decode(data, start, 2, :little)
       check = Binary.decode(data, start + 2, 2, :little)
+
       cond do
         size + check != 65535 -> error("corrupt")
         start + 4 + size > byte_size(data) -> error("corrupt")
@@ -583,25 +724,47 @@ defmodule Deflate do
     count_distances = bits(data, place + 5, 5) + 1
     count_runs = bits(data, place + 10, 4) + 4
     start = place + 14
-    run_lengths = Map.new(Enum.with_index(Enum.take(@order, count_runs)) |> Enum.map(fn {symbol, index} -> {symbol, bits(data, start + 3 * index, 3)} end))
+
+    run_lengths =
+      Map.new(
+        Enum.with_index(Enum.take(@order, count_runs))
+        |> Enum.map(fn {symbol, index} -> {symbol, bits(data, start + 3 * index, 3)} end)
+      )
+
     if count_literals > 286 or count_distances > 30 do
       error("corrupt")
     else
       case decoder(run_lengths, 19) do
-        none -> error("corrupt")
+        none ->
+          error("corrupt")
+
         some(runs) ->
           case code_lengths(data, start + 3 * count_runs, runs, count_literals + count_distances, []) do
-            none -> error("corrupt")
+            none ->
+              error("corrupt")
+
             some({lengths, next}) ->
-              literal_lengths = Map.new(Enum.with_index(Enum.take(lengths, count_literals)) |> Enum.map(fn {span, symbol} -> {symbol, span} end))
-              distance_lengths = Map.new(Enum.with_index(Enum.drop(lengths, count_literals)) |> Enum.map(fn {span, symbol} -> {symbol, span} end))
+              literal_lengths =
+                Map.new(
+                  Enum.with_index(Enum.take(lengths, count_literals))
+                  |> Enum.map(fn {span, symbol} -> {symbol, span} end)
+                )
+
+              distance_lengths =
+                Map.new(
+                  Enum.with_index(Enum.drop(lengths, count_literals))
+                  |> Enum.map(fn {span, symbol} -> {symbol, span} end)
+                )
+
               if Map.get(literal_lengths, 256, 0) == 0 do
                 error("corrupt")
               else
                 case {decoder(literal_lengths, 286), decoder(distance_lengths, 30)} do
                   {some(literals), some(distances)} ->
                     symbols(codec, data, next, out, literals, distances, limit)
-                  _ -> error("corrupt")
+
+                  _ ->
+                    error("corrupt")
                 end
               end
           end
@@ -612,26 +775,60 @@ defmodule Deflate do
   # The lengths of the literal and distance codes, written as runs.
   defp code_lengths(data: string, place: integer, runs: Decoder, wanted: integer, found: list[integer]): option[tuple[list[integer], integer]] do
     have = length(found)
+
     cond do
-      have == wanted -> some({Enum.reverse(found), place})
-      have > wanted -> none
-      place > 8 * byte_size(data) -> none
+      have == wanted ->
+        some({Enum.reverse(found), place})
+
+      have > wanted ->
+        none
+
+      place > 8 * byte_size(data) ->
+        none
+
       true ->
         {symbol, used} = decode(data, place, runs)
         next = place + used
+
         cond do
-          symbol < 0 -> none
-          symbol < 16 -> code_lengths(data, next, runs, wanted, [symbol | found])
+          symbol < 0 ->
+            none
+
+          symbol < 16 ->
+            code_lengths(data, next, runs, wanted, [symbol | found])
+
           symbol == 16 ->
             case found do
-              [] -> none
+              [] ->
+                none
+
               [previous | _] ->
-                code_lengths(data, next + 2, runs, wanted, List.duplicate(previous, 3 + bits(data, next, 2)) ++ found)
+                code_lengths(
+                  data,
+                  next + 2,
+                  runs,
+                  wanted,
+                  List.duplicate(previous, 3 + bits(data, next, 2)) ++ found
+                )
             end
+
           symbol == 17 ->
-            code_lengths(data, next + 3, runs, wanted, List.duplicate(0, 3 + bits(data, next, 3)) ++ found)
+            code_lengths(
+              data,
+              next + 3,
+              runs,
+              wanted,
+              List.duplicate(0, 3 + bits(data, next, 3)) ++ found
+            )
+
           true ->
-            code_lengths(data, next + 7, runs, wanted, List.duplicate(0, 11 + bits(data, next, 7)) ++ found)
+            code_lengths(
+              data,
+              next + 7,
+              runs,
+              wanted,
+              List.duplicate(0, 11 + bits(data, next, 7)) ++ found
+            )
         end
     end
   end
@@ -644,37 +841,62 @@ defmodule Deflate do
       size = byte_size(out)
       {symbol, used} = decode(data, place, literals)
       next = place + used
+
       cond do
-        symbol < 0 -> error("corrupt")
+        symbol < 0 ->
+          error("corrupt")
+
         symbol < 256 ->
           if size >= limit do
             error("too large")
           else
-            symbols(codec, data, next, out <> Binary.encode(symbol, 1, :big), literals, distances, limit)
+            symbols(
+              codec,
+              data,
+              next,
+              out <> Binary.encode(symbol, 1, :big),
+              literals,
+              distances,
+              limit
+            )
           end
-        symbol == 256 -> ok({next, out})
-        symbol > 285 -> error("corrupt")
+
+        symbol == 256 ->
+          ok({next, out})
+
+        symbol > 285 ->
+          error("corrupt")
+
         true ->
           index = symbol - 257
           extra = Map.get(codec.length_extra, index, 0)
           span = Map.get(codec.length_base, index, 0) + bits(data, next, extra)
           {code, width} = decode(data, next + extra, distances)
+
           if code < 0 or code > 29 do
             error("corrupt")
           else
             more = Map.get(codec.distance_extra, code, 0)
             from = next + extra + width
             distance = Map.get(codec.distance_base, code, 0) + bits(data, from, more)
+
             cond do
-              distance > size -> error("corrupt")
-              size + span > limit -> error("too large")
+              distance > size ->
+                error("corrupt")
+
+              size + span > limit ->
+                error("too large")
+
               true ->
                 piece = binary_part(out, size - distance, min(distance, span))
-                copied = if distance >= span do
-                  piece
-                else
-                  binary_part(String.duplicate(piece, div(span, distance) + 1), 0, span)
-                end
+
+                copied =
+                  if distance >= span do
+                    piece
+                  else
+                    binary_part(String.duplicate(piece, div(span, distance) + 1), 0, span)
+                  end
+
                 symbols(codec, data, from + more, out <> copied, literals, distances, limit)
             end
           end
@@ -695,28 +917,39 @@ defmodule Deflate do
   defp peek(data: string, place: integer): integer do
     first = div(place, 8)
     size = byte_size(data)
-    one = if first < size do
-      Binary.at(data, first)
-    else
-      0
-    end
-    two = if first + 1 < size do
-      Binary.at(data, first + 1)
-    else
-      0
-    end
-    three = if first + 2 < size do
-      Binary.at(data, first + 2)
-    else
-      0
-    end
-    Bitwise.bsr(Bitwise.bor(one, Bitwise.bor(Bitwise.bsl(two, 8), Bitwise.bsl(three, 16))), rem(place, 8))
+
+    one =
+      if first < size do
+        Binary.at(data, first)
+      else
+        0
+      end
+
+    two =
+      if first + 1 < size do
+        Binary.at(data, first + 1)
+      else
+        0
+      end
+
+    three =
+      if first + 2 < size do
+        Binary.at(data, first + 2)
+      else
+        0
+      end
+
+    Bitwise.bsr(
+      Bitwise.bor(one, Bitwise.bor(Bitwise.bsl(two, 8), Bitwise.bsl(three, 16))),
+      rem(place, 8)
+    )
   end
 
   # The next symbol and how many bits its code took, or {-1, 0} when the
   # bits are no code.
   defp decode(data: string, place: integer, decoder: Decoder): tuple[integer, integer] do
     word = peek(data, place)
+
     case Map.fetch(decoder.fast, Bitwise.band(word, Bitwise.bsl(1, @fast) - 1)) do
       some(found) -> found
       none -> slow(decoder, word, 1, 0, 0, 0)
@@ -730,10 +963,18 @@ defmodule Deflate do
     else
       value = Bitwise.bor(code, Bitwise.band(Bitwise.bsr(word, span - 1), 1))
       count = Map.get(decoder.counts, span, 0)
+
       if value - first < count do
         {Map.get(decoder.symbols, index + value - first, -1), span}
       else
-        slow(decoder, word, span + 1, Bitwise.bsl(value, 1), Bitwise.bsl(first + count, 1), index + count)
+        slow(
+          decoder,
+          word,
+          span + 1,
+          Bitwise.bsl(value, 1),
+          Bitwise.bsl(first + count, 1),
+          index + count
+        )
       end
     end
   end
@@ -742,46 +983,67 @@ defmodule Deflate do
   # lengths are not a code.
   defp decoder(lengths: map[integer, integer], top: integer): option[Decoder] do
     used = Enum.filter(Map.to_list(lengths), fn {symbol, span} -> span > 0 and symbol < top end)
-    counts = Enum.reduce(used, counts(), fn {_, span}, c -> Map.update(c, span, 1, fn n -> n + 1 end) end)
+
+    counts =
+      Enum.reduce(used, counts(), fn {_, span}, c ->
+        Map.update(c, span, 1, fn n -> n + 1 end)
+      end)
+
     # More codes of a length than there is room for is not a code.
-    over = Enum.reduce_while(1..15, 1, fn bits, left ->
-      after = 2 * left - Map.get(counts, bits, 0)
-      if after < 0 do
-        halt(-1)
-      else
-        cont(after)
-      end
-    end)
+    over =
+      Enum.reduce_while(1..15, 1, fn bits, left ->
+        after = 2 * left - Map.get(counts, bits, 0)
+
+        if after < 0 do
+          halt(-1)
+        else
+          cont(after)
+        end
+      end)
+
     if over < 0 do
       none
     else
       ordered = Enum.sort(Enum.map(used, fn {symbol, span} -> {span, symbol} end))
-      symbols = Map.new(Enum.with_index(ordered) |> Enum.map(fn {{_, symbol}, index} -> {index, symbol} end))
+
+      symbols =
+        Map.new(
+          Enum.with_index(ordered) |> Enum.map(fn {{_, symbol}, index} -> {index, symbol} end)
+        )
+
       codes = codes(Map.new(used))
       blank: map[integer, tuple[integer, integer]] = %{}
-      fast = Enum.reduce(used, blank, fn {symbol, span}, table ->
-        if span > @fast do
-          table
-        else
-          code = Map.get(codes, symbol, 0)
-          Enum.reduce(0..Bitwise.bsl(1, @fast - span) - 1, table, fn high, t ->
-            Map.put(t, Bitwise.bor(code, Bitwise.bsl(high, span)), {symbol, span})
-          end)
-        end
-      end)
+
+      fast =
+        Enum.reduce(used, blank, fn {symbol, span}, table ->
+          if span > @fast do
+            table
+          else
+            code = Map.get(codes, symbol, 0)
+
+            Enum.reduce(0..Bitwise.bsl(1, @fast - span) - 1, table, fn high, t ->
+              Map.put(t, Bitwise.bor(code, Bitwise.bsl(high, span)), {symbol, span})
+            end)
+          end
+        end)
+
       some(%Decoder{fast: fast, counts: counts, symbols: symbols})
     end
   end
 
   defp fixed_literals(): Decoder do
-    lengths = Map.new(Enum.map(0..287, fn symbol ->
-      cond do
-        symbol < 144 -> {symbol, 8}
-        symbol < 256 -> {symbol, 9}
-        symbol < 280 -> {symbol, 7}
-        true -> {symbol, 8}
-      end
-    end))
+    lengths =
+      Map.new(
+        Enum.map(0..287, fn symbol ->
+          cond do
+            symbol < 144 -> {symbol, 8}
+            symbol < 256 -> {symbol, 9}
+            symbol < 280 -> {symbol, 7}
+            true -> {symbol, 8}
+          end
+        end)
+      )
+
     case decoder(lengths, 288) do
       some(d) -> d
       none -> %Decoder{fast: %{}, counts: %{}, symbols: %{}}
