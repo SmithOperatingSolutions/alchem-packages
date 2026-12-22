@@ -21,7 +21,7 @@ defmodule DiskStore do
       alx> File.rm(path)
       ok({})
   """
-  require "alchem" "v0.7.8"
+  require "alchem" "v0.8.10"
 
   # The file is a log: magic, then records. A record is the length of its
   # body and the body's CRC-32, four bytes each with the lowest first, then
@@ -252,7 +252,7 @@ defmodule DiskStore do
                   not held.open ->
                     {some(error("closed")), held}
 
-                  Map.fetch(held.values, key) != before ->
+                  Map.get(held.values, key) != before ->
                     {none, held}
 
                   true ->
