@@ -992,12 +992,12 @@ defmodule Deflate do
     # More codes of a length than there is room for is not a code.
     over =
       Enum.reduce_while(1..15, 1, fn bits, left ->
-        after = 2 * left - Map.get(counts, bits, 0)
+        remaining = 2 * left - Map.get(counts, bits, 0)
 
-        if after < 0 do
+        if remaining < 0 do
           halt(-1)
         else
-          cont(after)
+          cont(remaining)
         end
       end)
 

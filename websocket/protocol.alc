@@ -527,7 +527,7 @@ defmodule WebSocketProtocol do
 
     rest =
       case String.split(status, " ", parts: 2) do
-        [_, after] -> after
+        [_, reason] -> reason
         _ -> ""
       end
 
@@ -581,12 +581,12 @@ defmodule WebSocketProtocol do
           %State{state | pieces: pieces, held: rest, wanted: need}
 
         Framed.got(fin, op, packed, payload, next) ->
-          {after, code, text} = accept_frame(protocol, state, fin, op, packed, payload)
+          {taken, code, text} = accept_frame(protocol, state, fin, op, packed, payload)
 
           if code == 0 do
-            frames(protocol, after, data, next)
+            frames(protocol, taken, data, next)
           else
-            broken(protocol, after, code, text)
+            broken(protocol, taken, code, text)
           end
       end
     end
