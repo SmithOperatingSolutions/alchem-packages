@@ -21,15 +21,14 @@ concurrency:
 jobs:
   test:
     # Every package is tested with the native alchem of v0.8.10, the release
-    # they all require, as its installers give it. The compiler's main
-    # branch is not tested: its Go build is no longer kept up to date, and
-    # the native one has no release.
+    # they all require, and with that of v0.8.13, a newer one, as the
+    # installers give them. The compiler's main branch is not tested.
     name: Test (${{ matrix.os }}, Alchem ${{ matrix.alchem }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        alchem: [v0.8.10]
+        alchem: [v0.8.10, v0.8.13]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -74,7 +73,7 @@ jobs:
       - name: Format
         # Formatting is checked once, by the compiler the packages are
         # written with.
-        if: matrix.alchem == 'v0.8.10'
+        if: matrix.alchem == 'v0.8.13'
         run: alchem fmt --check .
       - name: Check
         run: |

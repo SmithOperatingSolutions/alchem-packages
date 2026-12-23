@@ -531,7 +531,8 @@ defmodule WebSocketProtocol do
         _ -> ""
       end
 
-    if not String.starts_with?(status, "HTTP/1.1 101") or not has(header, "upgrade", "websocket") or get(header, "sec-websocket-accept") != accepting(key) do
+    if not String.starts_with?(status, "HTTP/1.1 101") or not has(header, "upgrade", "websocket") or
+         get(header, "sec-websocket-accept") != accepting(key) do
       error("the server did not accept the WebSocket: " <> rest)
     else
       # The server may use only what was offered: compression, with each of
@@ -547,7 +548,8 @@ defmodule WebSocketProtocol do
               error(reason)
 
             ok(deflate) ->
-              if name != "permessage-deflate" or not compress or deflate or not Map.has_key?(extension, "server_no_context_takeover") do
+              if name != "permessage-deflate" or not compress or deflate or
+                   not Map.has_key?(extension, "server_no_context_takeover") do
                 error("the server chose an extension that was not offered: " <> name)
               else
                 ok(true)
@@ -639,10 +641,10 @@ defmodule WebSocketProtocol do
           head =
             2 + width +
               (if masked do
-                4
-              else
-                0
-              end)
+                 4
+               else
+                 0
+               end)
 
           cond do
             op >= 8 and (not fin or size > 125) ->
@@ -785,7 +787,7 @@ defmodule WebSocketProtocol do
         end
 
       valid =
-        code >= 1000 and (code < 5000) and (code != 1004) and (code != 1005) and (code != 1006) and
+        code >= 1000 and code < 5000 and code != 1004 and code != 1005 and code != 1006 and
           (code < 1012 or code >= 3000)
 
       if size >= 2 and (not valid or not String.valid?(reason)) do
@@ -943,12 +945,15 @@ defmodule WebSocketProtocol do
       Map.get(offer, "", "") == "permessage-deflate" and
         Enum.all?(Map.to_list(offer), fn {name, setting} ->
           cond do
-            Enum.member?([
-              "",
-              "client_max_window_bits",
-              "server_no_context_takeover",
-              "client_no_context_takeover"
-            ], name) ->
+            Enum.member?(
+              [
+                "",
+                "client_max_window_bits",
+                "server_no_context_takeover",
+                "client_no_context_takeover"
+              ],
+              name
+            ) ->
               true
 
             name == "server_max_window_bits" ->
@@ -974,17 +979,21 @@ defmodule WebSocketProtocol do
 
       [{name, value} | rest] ->
         cond do
-          name == "" or String.contains?(name, [" ", "\t", "\r", "\n", ":"]) or String.contains?(value, ["\r", "\n"]) ->
+          name == "" or String.contains?(name, [" ", "\t", "\r", "\n", ":"]) or
+              String.contains?(value, ["\r", "\n"]) ->
             error("invalid header " <> inspect(name))
 
-          Enum.member?([
-            "host",
-            "upgrade",
-            "connection",
-            "sec-websocket-key",
-            "sec-websocket-version",
-            "sec-websocket-extensions"
-          ], String.downcase(name)) ->
+          Enum.member?(
+            [
+              "host",
+              "upgrade",
+              "connection",
+              "sec-websocket-key",
+              "sec-websocket-version",
+              "sec-websocket-extensions"
+            ],
+            String.downcase(name)
+          ) ->
             error("the header " <> name <> " is set by the WebSocket handshake")
 
           true ->
@@ -1014,7 +1023,8 @@ defmodule WebSocketProtocol do
 
           {hostname, port} = split_host(host)
 
-          if hostname == "" or not Regex.match?(~r/^[A-Za-z0-9._~:\-]+$/, hostname) or not Regex.match?(~r/^[0-9]*$/, port) do
+          if hostname == "" or not Regex.match?(~r/^[A-Za-z0-9._~:\-]+$/, hostname) or
+               not Regex.match?(~r/^[0-9]*$/, port) do
             error("invalid WebSocket address " <> inspect(address))
           else
             ok({lower == "wss", host, hostname, port, path})

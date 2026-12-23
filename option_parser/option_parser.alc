@@ -251,11 +251,12 @@ defmodule OptionParser do
 
     invalid =
       Enum.map(Enum.reverse(read.invalid), fn invalid ->
-        {invalid.written, if invalid.valued do
-          some(invalid.value)
-        else
-          none
-        end}
+        {invalid.written,
+         if invalid.valued do
+           some(invalid.value)
+         else
+           none
+         end}
       end)
 
     {Enum.map(parsed, fn entry -> {String.to_atom(elem(entry, 0)), elem(entry, 1)} end),

@@ -739,7 +739,13 @@ defmodule Deflate do
           error("corrupt")
 
         some(runs) ->
-          case code_lengths(data, start + 3 * count_runs, runs, count_literals + count_distances, []) do
+          case code_lengths(
+                 data,
+                 start + 3 * count_runs,
+                 runs,
+                 count_literals + count_distances,
+                 []
+               ) do
             none ->
               error("corrupt")
 

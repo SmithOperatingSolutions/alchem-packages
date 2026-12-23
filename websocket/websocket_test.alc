@@ -503,17 +503,21 @@ defmodule WebSocketTest do
     server = relaying(me)
 
     cases = [
-      {Base.decode16!("8102") <> "hi", "protocol error: the client sent an unmasked frame", "03EA"},
+      {Base.decode16!("8102") <> "hi", "protocol error: the client sent an unmasked frame",
+       "03EA"},
       {masked("C1", "x"), "protocol error: reserved bits are set", "03EA"},
       {masked("83", "x"), "protocol error: unknown opcode 3", "03EA"},
       {masked("09", "x"), "protocol error: a control frame is fragmented or too long", "03EA"},
       {masked("80", "x"), "protocol error: a continuation frame without a message", "03EA"},
-      {masked("01", "a") <> masked("81", "b"), "protocol error: a message began before the last one ended", "03EA"},
+      {masked("01", "a") <> masked("81", "b"),
+       "protocol error: a message began before the last one ended", "03EA"},
       {masked("81", "\xff\xfe"), "a text message is not valid UTF-8", "03EF"},
       {masked("82", String.duplicate("x", 200)), "message too large", "03F1"},
-      {masked("01", String.duplicate("x", 60)) <> masked("80", String.duplicate("x", 60)), "message too large", "03F1"},
+      {masked("01", String.duplicate("x", 60)) <> masked("80", String.duplicate("x", 60)),
+       "message too large", "03F1"},
       {masked("88", "x"), "protocol error: a close frame with a one-byte body", "03EA"},
-      {masked("88", Base.decode16!("03ED")), "protocol error: an invalid close code or reason", "03EA"}
+      {masked("88", Base.decode16!("03ED")), "protocol error: an invalid close code or reason",
+       "03EA"}
     ]
 
     Enum.each(cases, fn {frame, reason, code} ->
