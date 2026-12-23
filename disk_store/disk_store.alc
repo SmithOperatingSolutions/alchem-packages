@@ -19,7 +19,8 @@ defmodule DiskStore do
       alx> DiskStore.close(store)
       true
       alx> File.rm(path)
-      ok({})
+      alx> File.exists?(path)
+      false
   """
   require "alchem" "v0.8.10"
 
@@ -172,7 +173,8 @@ defmodule DiskStore do
       alx> DiskStore.close(store)
       true
       alx> File.rm(path)
-      ok({})
+      alx> File.exists?(path)
+      false
   """
   def commit(store: Store, puts: list[tuple[string, string]], deletes: list[string]): result[tuple[], string] do
     removed = Enum.map(deletes, fn key -> %Change{put: false, key: key, value: ""} end)
@@ -209,7 +211,8 @@ defmodule DiskStore do
       alx> DiskStore.close(store)
       true
       alx> File.rm(path)
-      ok({})
+      alx> File.exists?(path)
+      false
   """
   def update(store: Store, key: string, change: fn[option[string], option[string]]): result[option[string], string] do
     seen =
@@ -233,13 +236,13 @@ defmodule DiskStore do
         error("closed")
 
       some(before) ->
-        after = change(before)
+        wanted = change(before)
 
-        if after == none and before == none do
+        if wanted == none and before == none do
           ok(none)
         else
           made =
-            case after do
+            case wanted do
               some(value) -> %Change{put: true, key: key, value: value}
               none -> %Change{put: false, key: key, value: ""}
             end
@@ -259,7 +262,7 @@ defmodule DiskStore do
                     {written, next} = changed(held, [made], false)
 
                     case written do
-                      ok(_) -> {some(ok(after)), next}
+                      ok(_) -> {some(ok(wanted)), next}
                       error(_) -> {some(error("the change could not be written")), next}
                     end
                 end
@@ -418,7 +421,8 @@ defmodule DiskStore do
       alx> DiskStore.close(store)
       true
       alx> File.rm(path)
-      ok({})
+      alx> File.exists?(path)
+      false
   """
   def prefix(store: Store, prefix: string): list[tuple[string, string]] do
     found =
@@ -523,12 +527,13 @@ defmodule DiskStore do
   defp append(held: Held, changes: list[Change]): result[Held, string] do
     entry = record(changes)
 
-    written = with :ok <- File.write(held.path, entry, [:append, :binary]),
-         :ok <- File.sync(held.path) do
-      ok({})
-    else
-      {:error, reason} -> error(Atom.to_string(reason))
-    end
+    written =
+      with :ok <- File.write(held.path, entry, [:append, :binary]),
+           :ok <- File.sync(held.path) do
+        ok({})
+      else
+        {:error, reason} -> error(Atom.to_string(reason))
+      end
 
     case written do
       ok(_) ->
@@ -564,14 +569,15 @@ defmodule DiskStore do
   defp replace(path: string, text: string): result[tuple[], string] do
     beside = path <> ".compact"
 
-    written = with :ok <- File.write(beside, text, [:binary]),
-         :ok <- File.sync(beside),
-         :ok <- File.rename(beside, path),
-         :ok <- File.sync(Path.dirname(path)) do
-      ok({})
-    else
-      {:error, reason} -> error(Atom.to_string(reason))
-    end
+    written =
+      with :ok <- File.write(beside, text, [:binary]),
+           :ok <- File.sync(beside),
+           :ok <- File.rename(beside, path),
+           :ok <- File.sync(Path.dirname(path)) do
+        ok({})
+      else
+        {:error, reason} -> error(Atom.to_string(reason))
+      end
 
     case written do
       ok(_) ->
@@ -605,13 +611,14 @@ defmodule DiskStore do
 
         cond do
           fresh ->
-            made = with :ok <- File.write(full, @magic, [:binary]),
-                 :ok <- File.sync(full),
-                 :ok <- File.sync(Path.dirname(full)) do
-              ok({})
-            else
-              {:error, reason} -> error(Atom.to_string(reason))
-            end
+            made =
+              with :ok <- File.write(full, @magic, [:binary]),
+                   :ok <- File.sync(full),
+                   :ok <- File.sync(Path.dirname(full)) do
+                ok({})
+              else
+                {:error, reason} -> error(Atom.to_string(reason))
+              end
 
             case made do
               ok(_) ->
@@ -658,7 +665,8 @@ defmodule DiskStore do
     else
       size = Binary.decode(data, at, 4, :little)
 
-      if size > rest - 8 or Crypto.crc32(binary_part(data, at + 8, size)) != Binary.decode(data, at + 4, 4, :little) do
+      if size > rest - 8 or
+           Crypto.crc32(binary_part(data, at + 8, size)) != Binary.decode(data, at + 4, 4, :little) do
         {at, values, live}
       else
         case changes(binary_part(data, at + 8, size), 0, []) do
@@ -735,8 +743,8 @@ defmodule DiskStore do
                 none ->
                   none
 
-                some({held, after}) ->
-                  changes(body, after, [%Change{put: true, key: key, value: held} | found])
+                some({held, past}) ->
+                  changes(body, past, [%Change{put: true, key: key, value: held} | found])
               end
 
             true ->

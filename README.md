@@ -94,7 +94,7 @@ alchem test .
 alchem fmt --check .
 ```
 
-CI runs these on Linux, macOS and Windows, on every change and every night, with the native alchem of v0.8.10, as its installers give it.
+CI runs these on Linux, macOS and Windows, on every change and every night, with the native alchem of v0.8.10, the oldest they work with, and of v0.8.13, as the installers give them.
 
 ## License
 
